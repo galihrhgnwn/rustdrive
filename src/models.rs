@@ -1,0 +1,139 @@
+use chrono::{DateTime, Utc};
+use serde::Serialize;
+
+#[derive(sqlx::FromRow, Clone)]
+pub struct User {
+    pub id: i64,
+    pub username: String,
+    pub email: String,
+    pub quota_bytes: i64,
+    pub quota_used: i64,
+    pub password_hash: String,
+    pub created_at: i64,
+}
+
+#[derive(Serialize, Clone)]
+pub struct UserDto {
+    pub id: i64,
+    pub username: String,
+    pub email: String,
+    pub quota_bytes: i64,
+    pub quota_used: i64,
+    pub created_at: String,
+}
+
+impl From<User> for UserDto {
+    fn from(u: User) -> Self {
+        Self {
+            id: u.id,
+            username: u.username,
+            email: u.email,
+            quota_bytes: u.quota_bytes,
+            quota_used: u.quota_used,
+            created_at: iso(u.created_at),
+        }
+    }
+}
+
+#[derive(sqlx::FromRow, Clone)]
+pub struct Node {
+    pub id: i64,
+    pub user_id: i64,
+    pub parent_id: Option<i64>,
+    pub kind: String,
+    pub name: String,
+    pub stored_name: Option<String>,
+    pub size_bytes: i64,
+    pub mime_type: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Serialize, Clone)]
+pub struct NodeDto {
+    pub id: i64,
+    pub parent_id: Option<i64>,
+    pub kind: String,
+    pub name: String,
+    pub size_bytes: i64,
+    pub mime_type: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+impl From<Node> for NodeDto {
+    fn from(n: Node) -> Self {
+        Self {
+            id: n.id,
+            parent_id: n.parent_id,
+            kind: n.kind,
+            name: n.name,
+            size_bytes: n.size_bytes,
+            mime_type: n.mime_type,
+            created_at: iso(n.created_at),
+            updated_at: iso(n.updated_at),
+        }
+    }
+}
+
+#[derive(sqlx::FromRow, Clone)]
+pub struct Share {
+    pub id: i64,
+    pub node_id: i64,
+    pub token: String,
+    pub max_downloads: Option<i64>,
+    pub download_count: i64,
+    pub expires_at: Option<i64>,
+    pub created_at: i64,
+}
+
+#[derive(sqlx::FromRow, Clone)]
+pub struct ShareRow {
+    pub id: i64,
+    pub node_id: i64,
+    pub token: String,
+    pub max_downloads: Option<i64>,
+    pub download_count: i64,
+    pub expires_at: Option<i64>,
+    pub created_at: i64,
+    pub file_name: String,
+    pub size_bytes: i64,
+    pub stored_name: String,
+}
+
+#[derive(Serialize)]
+pub struct ShareDto {
+    pub id: i64,
+    pub node_id: i64,
+    pub token: String,
+    pub url: String,
+    pub max_downloads: Option<i64>,
+    pub download_count: i64,
+    pub expires_at: Option<String>,
+    pub created_at: String,
+    pub file_name: String,
+    pub size_bytes: i64,
+}
+
+impl From<ShareRow> for ShareDto {
+    fn from(s: ShareRow) -> Self {
+        Self {
+            id: s.id,
+            node_id: s.node_id,
+            token: s.token.clone(),
+            url: format!("/s/{}", s.token),
+            max_downloads: s.max_downloads,
+            download_count: s.download_count,
+            expires_at: s.expires_at.map(iso),
+            created_at: iso(s.created_at),
+            file_name: s.file_name,
+            size_bytes: s.size_bytes,
+        }
+    }
+}
+
+fn iso(ts: i64) -> String {
+    DateTime::<Utc>::from_timestamp(ts, 0)
+        .map(|d| d.to_rfc3339())
+        .unwrap_or_default()
+}

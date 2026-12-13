@@ -1,0 +1,61 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool};
+
+use crate::config::Config;
+use crate::ratelimit::RateLimiter;
+
+#[derive(Clone)]
+pub struct AppState {
+    pub config: Arc<Config>,
+    pub pool: SqlitePool,
+    pub files_dir: PathBuf,
+    pub data_dir: PathBuf,
+    pub limiter: Arc<RateLimiter>,
+}
+
+impl AppState {
+    pub async fn new(data_dir: PathBuf) -> anyhow::Result<Self> {
+        let config = Config::from_env();
+        let pool = init_pool(&data_dir).await?;
+        let files_dir = data_dir.join("files");
+        tokio::fs::create_dir_all(&files_dir).await?;
+        tokio::fs::create_dir_all(data_dir.join("tmp")).await?;
+        Ok(Self {
+            config: Arc::new(config),
+            pool,
+            files_dir,
+            data_dir,
+            limiter: Arc::new(RateLimiter::new()),
+        })
+    }
+
+    pub fn file_path(&self, stored_name: &str) -> PathBuf {
+        self.files_dir.join(stored_name)
+    }
+}
+
+const SCHEMA: [&str; 6] = [
+    "CREATE TABLE IF NOT EXISTS users (\n        id INTEGER PRIMARY KEY AUTOINCREMENT,\n        username TEXT NOT NULL UNIQUE COLLATE NOCASE,\n        email TEXT NOT NULL UNIQUE COLLATE NOCASE,\n        password_hash TEXT NOT NULL,\n        quota_bytes INTEGER NOT NULL DEFAULT 5368709120,\n        quota_used INTEGER NOT NULL DEFAULT 0,\n        created_at INTEGER NOT NULL\n    )",
+    "CREATE TABLE IF NOT EXISTS sessions (\n        token_hash TEXT PRIMARY KEY,\n        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n        csrf_token TEXT NOT NULL,\n        created_at INTEGER NOT NULL,\n        expires_at INTEGER NOT NULL\n    )",
+    "CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id)",
+    "CREATE TABLE IF NOT EXISTS nodes (\n        id INTEGER PRIMARY KEY AUTOINCREMENT,\n        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n        parent_id INTEGER REFERENCES nodes(id) ON DELETE CASCADE,\n        kind TEXT NOT NULL CHECK (kind IN ('file','folder')),\n        name TEXT NOT NULL,\n        stored_name TEXT,\n        size_bytes INTEGER NOT NULL DEFAULT 0,\n        mime_type TEXT,\n        created_at INTEGER NOT NULL,\n        updated_at INTEGER NOT NULL\n    )",
+    "CREATE INDEX IF NOT EXISTS idx_nodes_user_parent ON nodes(user_id, parent_id)",
+    "CREATE TABLE IF NOT EXISTS shares (\n        id INTEGER PRIMARY KEY AUTOINCREMENT,\n        node_id INTEGER NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,\n        token TEXT NOT NULL UNIQUE,\n        max_downloads INTEGER,\n        download_count INTEGER NOT NULL DEFAULT 0,\n        expires_at INTEGER,\n        created_at INTEGER NOT NULL\n    )",
+];
+
+pub async fn init_pool(data_dir: &std::path::Path) -> anyhow::Result<SqlitePool> {
+    tokio::fs::create_dir_all(data_dir).await?;
+    let opts = SqliteConnectOptions::new()
+        .filename(data_dir.join("app.db"))
+        .create_if_missing(true)
+        .journal_mode(SqliteJournalMode::Wal)
+        .foreign_keys(true)
+        .busy_timeout(std::time::Duration::from_secs(5));
+    let pool = SqlitePool::connect_with(opts).await?;
+    for stmt in SCHEMA {
+        sqlx::query(stmt).execute(&pool).await?;
+    }
+    Ok(pool)
+}

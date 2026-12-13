@@ -1,0 +1,46 @@
+use std::env;
+use std::path::PathBuf;
+
+#[derive(Clone, Debug)]
+pub struct Config {
+    pub port: u16,
+    pub data_dir: PathBuf,
+    pub assets_dir: PathBuf,
+    pub max_upload_bytes: u64,
+    pub cookie_secure: bool,
+    pub session_ttl_hours: i64,
+}
+
+impl Config {
+    pub fn from_env() -> Self {
+        let port = env::var("RUSTDRIVE_PORT")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(8080);
+        let data_dir = env::var("RUSTDRIVE_DATA_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from("data"));
+        let max_upload_mb: u64 = env::var("RUSTDRIVE_MAX_UPLOAD_MB")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(200);
+        let assets_dir = env::var("RUSTDRIVE_ASSETS_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from("static"));
+        let cookie_secure = env::var("RUSTDRIVE_COOKIE_SECURE")
+            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false);
+        let session_ttl_hours: i64 = env::var("RUSTDRIVE_SESSION_TTL_HOURS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(24 * 30);
+        Self {
+            port,
+            data_dir,
+            assets_dir,
+            max_upload_bytes: max_upload_mb * 1024 * 1024,
+            cookie_secure,
+            session_ttl_hours,
+        }
+    }
+}

@@ -1,0 +1,93 @@
+use std::net::SocketAddr;
+
+use axum::extract::{DefaultBodyLimit, State};
+use axum::http::{header, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, get, patch, post};
+use axum::Router;
+use tower_http::services::ServeDir;
+
+use crate::state::AppState;
+
+pub mod auth;
+pub mod config;
+pub mod error;
+pub mod files;
+pub mod http_util;
+pub mod models;
+pub mod ratelimit;
+pub mod security;
+pub mod share;
+pub mod state;
+
+async fn app_page(State(state): State<AppState>) -> Response {
+    match tokio::fs::read_to_string(state.config.assets_dir.join("index.html")).await {
+        Ok(html) => {
+            let mut resp = Response::new(axum::body::Body::from(html));
+            resp.headers_mut().insert(
+                header::CONTENT_TYPE,
+                header::HeaderValue::from_static("text/html; charset=utf-8"),
+            );
+            resp.headers_mut().insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
+            resp
+        }
+        Err(_) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "index.html not found",
+        )
+            .into_response(),
+    }
+}
+
+async fn api_404() -> Response {
+    (
+        StatusCode::NOT_FOUND,
+        axum::Json(serde_json::json!({"error": "not found", "code": "not_found"})),
+    )
+        .into_response()
+}
+
+/// Build the full application router. The frontend SPA is served as static
+/// files from `assets_dir` (defaults to ./static).
+pub fn build_app(state: AppState) -> Router {
+    let assets = state.config.assets_dir.clone();
+    // Allow the configured max upload size plus multipart overhead.
+    let max_body: usize = state.config.max_upload_bytes.saturating_add(1024 * 1024) as usize;
+    Router::new()
+        .route("/", get(|| async { axum::response::Redirect::permanent("/app") }))
+        .route("/app", get(app_page))
+        .nest_service("/static", ServeDir::new(assets))
+        .route("/api/auth/register", post(auth::register))
+        .route("/api/auth/login", post(auth::login))
+        .route("/api/auth/logout", post(auth::logout))
+        .route("/api/me", get(auth::me))
+        .route("/api/files", post(files::upload))
+        .route("/api/folders", post(files::create_folder))
+        .route("/api/browse", get(files::browse))
+        .route("/api/search", get(files::search))
+        .route("/api/nodes/{id}", patch(files::patch_node).delete(files::delete_node))
+        .route("/api/nodes/{id}/download", get(files::download))
+        .route("/api/nodes/{id}/copy", post(files::copy_node))
+        .route("/api/nodes/{id}/share", post(share::create))
+        .route("/api/shares", get(share::list))
+        .route("/api/shares/{token}", delete(share::revoke))
+        .route("/s/{token}", get(share::page))
+        .route("/s/{token}/info", get(share::info))
+        .route("/s/{token}/download", get(share::download))
+        .fallback(get(api_404))
+        .layer(DefaultBodyLimit::max(max_body))
+        .with_state(state)
+}
+
+/// Helper used by main.rs to bind and serve.
+pub async fn serve(state: AppState, addr: SocketAddr) -> anyhow::Result<()> {
+    let app = build_app(state);
+    let listener = tokio::net::TcpListener::bind(addr).await?;
+    tracing::info!("listening on http://{addr}");
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await?;
+    Ok(())
+}

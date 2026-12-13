@@ -1,0 +1,522 @@
+use axum::extract::{Multipart, Path, Query, State};
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use chrono::Utc;
+use serde::Deserialize;
+use serde_json::json;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use tokio::io::AsyncWriteExt;
+use tokio_util::io::ReaderStream;
+
+use crate::auth::random_hex;
+use crate::error::{ApiError, ApiResult};
+use crate::http_util::{check_csrf, content_disposition, require_auth};
+use crate::models::{Node, NodeDto};
+use crate::security::{sanitize_filename, valid_name};
+use crate::state::AppState;
+
+async fn owned_node(state: &AppState, user_id: i64, id: i64) -> ApiResult<Node> {
+    let node: Node = sqlx::query_as("SELECT * FROM nodes WHERE id = ?")
+        .bind(id)
+        .fetch_optional(&state.pool)
+        .await?
+        .ok_or_else(|| ApiError::not_found("node not found"))?;
+    if node.user_id != user_id {
+        return Err(ApiError::not_found("node not found"));
+    }
+    Ok(node)
+}
+
+async fn ensure_folder(state: &AppState, user_id: i64, id: i64) -> ApiResult<()> {
+    let node = owned_node(state, user_id, id).await?;
+    if node.kind != "folder" {
+        return Err(ApiError::bad_request("target is not a folder"));
+    }
+    Ok(())
+}
+
+/// True when `node_id` is inside `parent_id`'s ancestor chain (or equals it).
+async fn is_ancestor(state: &AppState, user_id: i64, node_id: i64, parent_id: i64) -> ApiResult<bool> {
+    let mut cur = Some(parent_id);
+    for _ in 0..1024 {
+        let id = match cur {
+            Some(i) => i,
+            None => return Ok(false),
+        };
+        if id == node_id {
+            return Ok(true);
+        }
+        let pid: Option<Option<i64>> = sqlx::query_scalar("SELECT parent_id FROM nodes WHERE id = ? AND user_id = ?")
+            .bind(id)
+            .bind(user_id)
+            .fetch_optional(&state.pool)
+            .await?;
+        cur = pid.flatten();
+    }
+    Ok(true)
+}
+
+#[derive(Deserialize)]
+pub struct CreateFolderBody {
+    name: String,
+    parent_id: Option<i64>,
+}
+
+pub async fn create_folder(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<CreateFolderBody>,
+) -> ApiResult<Response> {
+    let session = require_auth(&state, &headers).await?;
+    check_csrf(&headers, &session)?;
+    if !valid_name(&body.name) {
+        return Err(ApiError::bad_request("invalid folder name"));
+    }
+    if let Some(p) = body.parent_id {
+        ensure_folder(&state, session.user.id, p).await?;
+    }
+    let now = Utc::now().timestamp();
+    let id = sqlx::query_scalar::<_, i64>(
+        "INSERT INTO nodes (user_id, parent_id, kind, name, stored_name, size_bytes, mime_type, created_at, updated_at) \n         VALUES (?, ?, 'folder', ?, NULL, 0, NULL, ?, ?) RETURNING id",
+    )
+    .bind(session.user.id)
+    .bind(body.parent_id)
+    .bind(body.name.trim())
+    .bind(now)
+    .bind(now)
+    .fetch_one(&state.pool)
+    .await?;
+    let node: Node = sqlx::query_as("SELECT * FROM nodes WHERE id = ?")
+        .bind(id)
+        .fetch_one(&state.pool)
+        .await?;
+    let dto: NodeDto = node.into();
+    Ok((StatusCode::CREATED, Json(json!({ "node": dto }))).into_response())
+}
+
+pub async fn upload(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    mut multipart: Multipart,
+) -> ApiResult<Response> {
+    let session = require_auth(&state, &headers).await?;
+    check_csrf(&headers, &session)?;
+
+    // The embed form contains exactly one `file` field, so take it directly.
+    let mut field = multipart
+        .next_field()
+        .await?
+        .ok_or_else(|| ApiError::bad_request("missing file field"))?;
+    let original = field.file_name().unwrap_or("file").to_string();
+    let name = sanitize_filename(&original);
+    let mime = field
+        .content_type()
+        .map(|s| s.to_string())
+        .or_else(|| mime_guess::from_path(&name).first().map(|m| m.to_string()))
+        .unwrap_or_else(|| "application/octet-stream".to_string());
+
+    let stored = random_hex(16);
+    let tmp_dir = state.data_dir.join("tmp");
+    tokio::fs::create_dir_all(&tmp_dir).await?;
+    let tmp_path = tmp_dir.join(&stored);
+    let final_path = state.file_path(&stored);
+
+    let max = state.config.max_upload_bytes;
+    let mut total: u64 = 0;
+    let mut tmp = tokio::fs::File::create(&tmp_path).await?;
+    loop {
+        let chunk = field.chunk().await?;
+        match chunk {
+            Some(bytes) => {
+                total += bytes.len() as u64;
+                if total > max {
+                    drop(tmp);
+                    let _ = tokio::fs::remove_file(&tmp_path).await;
+                    return Err(ApiError::payload_too_large());
+                }
+                tmp.write_all(&bytes).await?;
+            }
+            None => break,
+        }
+    }
+    tmp.flush().await?;
+    drop(tmp);
+    tokio::fs::rename(&tmp_path, &final_path).await?;
+
+    let size = total as i64;
+    // Conditionally claim quota: this fails when the user is over quota.
+    let claimed = sqlx::query(
+        "UPDATE users SET quota_used = quota_used + ? WHERE id = ? AND quota_used + ? <= quota_bytes",
+    )
+    .bind(size)
+    .bind(session.user.id)
+    .bind(size)
+    .execute(&state.pool)
+    .await?
+    .rows_affected();
+    if claimed == 0 {
+        let _ = tokio::fs::remove_file(&final_path).await;
+        return Err(ApiError::quota());
+    }
+
+    let now = Utc::now().timestamp();
+    let id = match sqlx::query_scalar::<_, i64>(
+        "INSERT INTO nodes (user_id, parent_id, kind, name, stored_name, size_bytes, mime_type, created_at, updated_at) \n         VALUES (?, NULL, 'file', ?, ?, ?, ?, ?, ?) RETURNING id",
+    )
+    .bind(session.user.id)
+    .bind(&name)
+    .bind(&stored)
+    .bind(size)
+    .bind(&mime)
+    .bind(now)
+    .bind(now)
+    .fetch_one(&state.pool)
+    .await
+    {
+        Ok(id) => id,
+        Err(e) => {
+            // Roll back both the file and the quota claim.
+            let _ = tokio::fs::remove_file(&final_path).await;
+            let _ = sqlx::query("UPDATE users SET quota_used = quota_used - ? WHERE id = ?")
+                .bind(size)
+                .bind(session.user.id)
+                .execute(&state.pool)
+                .await;
+            return Err(e.into());
+        }
+    };
+
+    let node: Node = sqlx::query_as("SELECT * FROM nodes WHERE id = ?")
+        .bind(id)
+        .fetch_one(&state.pool)
+        .await?;
+    let dto: NodeDto = node.into();
+    Ok((StatusCode::CREATED, Json(json!({ "node": dto }))).into_response())
+}
+
+#[derive(Deserialize)]
+pub struct BrowseQuery {
+    folder_id: Option<i64>,
+}
+
+pub async fn browse(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<BrowseQuery>,
+) -> ApiResult<Response> {
+    let session = require_auth(&state, &headers).await?;
+    let folder = q.folder_id;
+    if let Some(f) = folder {
+        ensure_folder(&state, session.user.id, f).await?;
+    }
+    let items: Vec<Node> = if let Some(f) = folder {
+        sqlx::query_as("SELECT * FROM nodes WHERE user_id = ? AND parent_id = ? ORDER BY kind DESC, name COLLATE NOCASE ASC")
+            .bind(session.user.id)
+            .bind(f)
+            .fetch_all(&state.pool)
+            .await?
+    } else {
+        sqlx::query_as("SELECT * FROM nodes WHERE user_id = ? AND parent_id IS NULL ORDER BY kind DESC, name COLLATE NOCASE ASC")
+            .bind(session.user.id)
+            .fetch_all(&state.pool)
+            .await?
+    };
+    let items: Vec<NodeDto> = items.into_iter().map(Into::into).collect();
+
+    // Build the breadcrumb path.
+    let mut path = Vec::new();
+    if let Some(f) = folder {
+        let mut cur = Some(f);
+        for _ in 0..1024 {
+            let id = match cur {
+                Some(i) => i,
+                None => break,
+            };
+            let node: Option<Node> = sqlx::query_as("SELECT * FROM nodes WHERE id = ? AND user_id = ?")
+                .bind(id)
+                .bind(session.user.id)
+                .fetch_optional(&state.pool)
+                .await?;
+            match node {
+                Some(n) => {
+                    path.insert(0, json!({ "id": n.id, "name": n.name }));
+                    cur = n.parent_id;
+                }
+                None => break,
+            }
+        }
+    }
+
+    Ok(Json(json!({
+        "items": items,
+        "path": path,
+        "quota": {"used": session.user.quota_used, "total": session.user.quota_bytes}
+    })).into_response())
+}
+
+#[derive(Deserialize)]
+pub struct SearchQuery {
+    q: String,
+}
+
+pub async fn search(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<SearchQuery>,
+) -> ApiResult<Response> {
+    let session = require_auth(&state, &headers).await?;
+    let term = q.q.trim();
+    if term.is_empty() || term.len() > 100 {
+        return Err(ApiError::bad_request("search term must be 1-100 characters"));
+    }
+    let items: Vec<Node> = sqlx::query_as(
+        "SELECT * FROM nodes WHERE user_id = ? AND kind = 'file' AND name LIKE '%' || ? || '%' COLLATE NOCASE \n         ORDER BY updated_at DESC LIMIT 100",
+    )
+    .bind(session.user.id)
+    .bind(term)
+    .fetch_all(&state.pool)
+    .await?;
+    let items: Vec<NodeDto> = items.into_iter().map(Into::into).collect();
+    Ok(Json(json!({ "items": items })).into_response())
+}
+
+#[derive(Deserialize, Default)]
+pub struct PatchBody {
+    name: Option<String>,
+    /// When present, change the parent folder. Use 0 to mean root.
+    parent_id: Option<i64>,
+}
+
+pub async fn patch_node(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(body): Json<PatchBody>,
+) -> ApiResult<Response> {
+    let session = require_auth(&state, &headers).await?;
+    check_csrf(&headers, &session)?;
+    let node = owned_node(&state, session.user.id, id).await?;
+
+    let mut new_name = node.name.clone();
+    let mut new_parent = node.parent_id;
+    if let Some(name) = &body.name {
+        if !valid_name(name) {
+            return Err(ApiError::bad_request("invalid name"));
+        }
+        new_name = name.trim().to_string();
+    }
+    if let Some(p) = body.parent_id {
+        let target = if p == 0 { None } else { Some(p) };
+        if let Some(t) = target {
+            ensure_folder(&state, session.user.id, t).await?;
+            if is_ancestor(&state, session.user.id, id, t).await? {
+                return Err(ApiError::bad_request("cannot move a folder into itself"));
+            }
+        }
+        new_parent = target;
+    }
+    let now = Utc::now().timestamp();
+    sqlx::query("UPDATE nodes SET name = ?, parent_id = ?, updated_at = ? WHERE id = ?")
+        .bind(&new_name)
+        .bind(new_parent)
+        .bind(now)
+        .bind(id)
+        .execute(&state.pool)
+        .await?;
+    let node: Node = sqlx::query_as("SELECT * FROM nodes WHERE id = ?")
+        .bind(id)
+        .fetch_one(&state.pool)
+        .await?;
+    let dto: NodeDto = node.into();
+    Ok(Json(json!({ "node": dto })).into_response())
+}
+
+async fn collect_subtree_files(state: &AppState, user_id: i64, root: i64) -> ApiResult<Vec<Node>> {
+    // Ordered by depth so the parent mapping is computed level by level.
+    let rows: Vec<Node> = sqlx::query_as(
+        "WITH RECURSIVE sub(id) AS (\n            SELECT id FROM nodes WHERE id = ? AND user_id = ?\n            UNION ALL\n            SELECT n.id FROM nodes n JOIN sub s ON n.parent_id = s.id\n            WHERE n.user_id = ?\n         )\n         SELECT * FROM nodes WHERE id IN (SELECT id FROM sub) ORDER BY id",
+    )
+    .bind(root)
+    .bind(user_id)
+    .bind(user_id)
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn delete_node(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> ApiResult<Response> {
+    let session = require_auth(&state, &headers).await?;
+    check_csrf(&headers, &session)?;
+    let node = owned_node(&state, session.user.id, id).await?;
+    let files = collect_subtree_files(&state, session.user.id, node.id).await?;
+
+    // Remove stored blobs.
+    for f in &files {
+        if let Some(stored) = &f.stored_name {
+            let _ = tokio::fs::remove_file(state.file_path(stored)).await;
+        }
+    }
+    let total_bytes: i64 = files.iter().map(|f| f.size_bytes).sum();
+
+    sqlx::query("DELETE FROM nodes WHERE id = ? AND user_id = ?")
+        .bind(node.id)
+        .bind(session.user.id)
+        .execute(&state.pool)
+        .await?;
+    if total_bytes > 0 {
+        sqlx::query("UPDATE users SET quota_used = MAX(0, quota_used - ?) WHERE id = ?")
+            .bind(total_bytes)
+            .bind(session.user.id)
+            .execute(&state.pool)
+            .await?;
+    }
+    Ok(Json(json!({ "deleted": files.len() })).into_response())
+}
+
+pub async fn download(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> ApiResult<Response> {
+    let session = require_auth(&state, &headers).await?;
+    let node = owned_node(&state, session.user.id, id).await?;
+    if node.kind != "file" {
+        return Err(ApiError::bad_request("folders cannot be downloaded"));
+    }
+    let stored = node
+        .stored_name
+        .as_deref()
+        .ok_or_else(|| ApiError::internal("file has no stored blob"))?;
+    let path = state.file_path(stored);
+    let file = tokio::fs::File::open(&path).await?;
+    let stream = ReaderStream::new(file);
+    let body = axum::body::Body::from_stream(stream);
+    let mime = node.mime_type.as_deref().unwrap_or("application/octet-stream");
+    let mut resp = Response::new(body);
+    resp.headers_mut().insert(header::CONTENT_TYPE, mime.parse().unwrap());
+    resp.headers_mut().insert(
+        header::CONTENT_DISPOSITION,
+        content_disposition(&node.name).parse().unwrap(),
+    );
+    resp.headers_mut()
+        .insert(header::CONTENT_LENGTH, node.size_bytes.to_string().parse().unwrap());
+    resp.headers_mut().insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
+    Ok(resp)
+}
+
+pub async fn copy_node(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> ApiResult<Response> {
+    let session = require_auth(&state, &headers).await?;
+    check_csrf(&headers, &session)?;
+    let node = owned_node(&state, session.user.id, id).await?;
+
+    // Compute how much storage the copy will consume and reject it upfront if it
+    // would push the user over their quota.
+    let top_bytes: i64 = if node.kind == "file" {
+        node.size_bytes
+    } else {
+        files_in_subtree(&state, session.user.id, node.id).await?
+    };
+    if top_bytes > 0 {
+        let available: i64 = sqlx::query_scalar(
+            "SELECT quota_bytes - quota_used FROM users WHERE id = ?",
+        )
+        .bind(session.user.id)
+        .fetch_one(&state.pool)
+        .await?;
+        if available < top_bytes {
+            return Err(ApiError::quota());
+        }
+    }
+
+    let all = collect_subtree_files(&state, session.user.id, node.id).await?;
+    let mut id_map: HashMap<i64, i64> = HashMap::new();
+    let now = Utc::now().timestamp();
+
+    // files come ordered by id, so parents always appear before children.
+    for n in all {
+        let new_parent: Option<i64> = match n.parent_id {
+            // If the parent is inside the copied subtree, map it to the newly
+            // created copy; otherwise keep the original parent id.
+            Some(p) => Some(id_map.get(&p).copied().unwrap_or(p)),
+            None => None,
+        };
+        let new_id = if n.kind == "folder" {
+                sqlx::query_scalar::<_, i64>(
+                    "INSERT INTO nodes (user_id, parent_id, kind, name, stored_name, size_bytes, mime_type, created_at, updated_at) \n                     VALUES (?, ?, 'folder', ?, NULL, 0, NULL, ?, ?) RETURNING id",
+                )
+                .bind(session.user.id)
+                .bind(new_parent)
+                .bind(&n.name)
+                .bind(now)
+                .bind(now)
+                .fetch_one(&state.pool)
+                .await?
+            } else {
+                let stored = n.stored_name.as_deref().unwrap();
+                let new_stored = random_hex(16);
+                tokio::fs::copy(state.file_path(stored), state.file_path(&new_stored)).await?;
+                sqlx::query_scalar::<_, i64>(
+                    "INSERT INTO nodes (user_id, parent_id, kind, name, stored_name, size_bytes, mime_type, created_at, updated_at) \n                     VALUES (?, ?, 'file', ?, ?, ?, ?, ?, ?) RETURNING id",
+                )
+                .bind(session.user.id)
+                .bind(new_parent)
+                .bind(&n.name)
+                .bind(&new_stored)
+                .bind(n.size_bytes)
+                .bind(&n.mime_type)
+                .bind(now)
+                .bind(now)
+                .fetch_one(&state.pool)
+                .await?
+            };
+            id_map.insert(n.id, new_id);
+    }
+
+    // The copy is complete; account for the storage it now occupies.
+    if top_bytes > 0 {
+        sqlx::query("UPDATE users SET quota_used = quota_used + ? WHERE id = ?")
+            .bind(top_bytes)
+            .bind(session.user.id)
+            .execute(&state.pool)
+            .await?;
+    }
+
+    let new_root = id_map.get(&node.id).copied();
+    match new_root {
+        Some(nid) => {
+            let n: Node = sqlx::query_as("SELECT * FROM nodes WHERE id = ?")
+                .bind(nid)
+                .fetch_one(&state.pool)
+                .await?;
+            let dto: NodeDto = n.into();
+            Ok((StatusCode::CREATED, Json(json!({ "node": dto }))).into_response())
+        }
+        None => Err(ApiError::internal("copy failed")),
+    }
+}
+
+async fn files_in_subtree(state: &AppState, user_id: i64, root: i64) -> ApiResult<i64> {
+    let sum: Option<i64> = sqlx::query_scalar(
+        "WITH RECURSIVE sub(id) AS (\n            SELECT id FROM nodes WHERE id = ? AND user_id = ?\n            UNION ALL\n            SELECT n.id FROM nodes n JOIN sub s ON n.parent_id = s.id\n            WHERE n.user_id = ?\n         )\n         SELECT SUM(size_bytes) FROM nodes WHERE id IN (SELECT id FROM sub) AND kind = 'file'",
+    )
+    .bind(root)
+    .bind(user_id)
+    .bind(user_id)
+    .fetch_one(&state.pool)
+    .await?;
+    Ok(sum.unwrap_or(0))
+}
+
+pub async fn file_download_path(state: &AppState, stored: &str) -> PathBuf {
+    state.file_path(stored)
+}

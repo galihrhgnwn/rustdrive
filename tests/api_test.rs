@@ -1,0 +1,482 @@
+// Integration tests for RustDrive. Each test spawns its own server with a
+// temporary data directory, isolated from all others.
+
+use std::collections::HashMap;
+use std::time::Duration;
+
+use reqwest::Client;
+use serde_json::{json, Value};
+
+struct TestServer {
+    base: String,
+    data_dir: std::path::PathBuf,
+    _guard: tempfile::TempDir,
+}
+
+async fn spawn() -> TestServer {
+    let tmp = tempfile::tempdir().unwrap();
+    let state = rustdrive::state::AppState::new(tmp.path().to_path_buf())
+        .await
+        .expect("state init");
+    let app = rustdrive::build_app(state);
+    // Bind a loopback port and hand the socket to Tokio in non-blocking mode.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let l = tokio::net::TcpListener::from_std(listener).unwrap();
+        axum::serve(l, app.into_make_service_with_connect_info::<std::net::SocketAddr>())
+            .await
+            .expect("server");
+    });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    TestServer {
+        base: format!("http://{addr}"),
+        data_dir: tmp.path().to_path_buf(),
+        _guard: tmp,
+    }
+}
+
+fn parse_set_cookies(resp: &reqwest::Response) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    for v in resp.headers().get_all("set-cookie") {
+        if let Ok(s) = v.to_str() {
+            if let Some((k, val)) = s.split_once('=') {
+                let name = k.trim();
+                if name == "session" || name == "csrf" {
+                    map.insert(name.to_string(), val.split(';').next().unwrap_or("").to_string());
+                }
+            }
+        }
+    }
+    map
+}
+
+fn cookie_header(map: &HashMap<String, String>) -> String {
+    map.iter()
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+async fn register(client: &Client, base: &str, username: &str) -> (reqwest::StatusCode, HashMap<String, String>) {
+    let resp = client
+        .post(format!("{base}/api/auth/register"))
+        .json(&json!({
+            "username": username,
+            "email": format!("{username}@example.com"),
+            "password": "secret123"
+        }))
+        .send()
+        .await
+        .unwrap();
+    let status = resp.status();
+    let cookies = parse_set_cookies(&resp);
+    (status, cookies)
+}
+
+async fn login(client: &Client, base: &str, identifier: &str, password: &str) -> (reqwest::StatusCode, HashMap<String, String>) {
+    let resp = client
+        .post(format!("{base}/api/auth/login"))
+        .json(&json!({"identifier": identifier, "password": password}))
+        .send()
+        .await
+        .unwrap();
+    let status = resp.status();
+    let cookies = parse_set_cookies(&resp);
+    (status, cookies)
+}
+
+async fn upload(client: &Client, base: &str, cookie: &str, csrf: &str, name: &str, bytes: &[u8]) -> reqwest::StatusCode {
+    let form = reqwest::multipart::Form::new().part(
+        "file",
+        reqwest::multipart::Part::bytes(bytes.to_vec())
+            .file_name(name.to_string())
+            .mime_str("text/plain")
+            .unwrap(),
+    );
+    client
+        .post(format!("{base}/api/files"))
+        .header("Cookie", cookie)
+        .header("X-CSRF-Token", csrf)
+        .multipart(form)
+        .send()
+        .await
+        .unwrap()
+        .status()
+}
+
+#[tokio::test]
+async fn full_flow() {
+    let srv = spawn().await;
+    let c = Client::new();
+
+    // Register
+    let (status, cookies) = register(&c, &srv.base, "alice").await;
+    assert_eq!(status, 200);
+    let csrf = cookies.get("csrf").cloned().expect("csrf cookie");
+    let cookie = cookie_header(&cookies);
+
+    // me
+    let r = c
+        .get(format!("{}/api/me", srv.base))
+        .header("Cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    let me: Value = r.json().await.unwrap();
+    assert_eq!(me["user"]["username"], "alice");
+
+    // Upload
+    let (status, up) = {
+        let form = reqwest::multipart::Form::new().part(
+            "file",
+            reqwest::multipart::Part::bytes(b"hello world".to_vec())
+                .file_name("a.txt")
+                .mime_str("text/plain")
+                .unwrap(),
+        );
+        let r = c
+            .post(format!("{}/api/files", srv.base))
+            .header("Cookie", &cookie)
+            .header("X-CSRF-Token", &csrf)
+            .multipart(form)
+            .send()
+            .await
+            .unwrap();
+        (r.status(), r.json::<Value>().await.unwrap())
+    };
+    assert_eq!(status, 201);
+    let fid = up["node"]["id"].as_i64().unwrap();
+
+    // Browse root
+    let r = c
+        .get(format!("{}/api/browse", srv.base))
+        .header("Cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
+    let br: Value = r.json().await.unwrap();
+    assert_eq!(br["items"].as_array().unwrap().len(), 1);
+
+    // Download
+    let r = c
+        .get(format!("{}/api/nodes/{fid}/download", srv.base))
+        .header("Cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    assert_eq!(r.text().await.unwrap(), "hello world");
+
+    // Create folder, move file into it
+    let r = c
+        .post(format!("{}/api/folders", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .json(&json!({"name": "Docs"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 201);
+    let fv: Value = r.json().await.unwrap();
+    let folder = fv["node"]["id"].as_i64().unwrap();
+
+    let r = c
+        .patch(format!("{}/api/nodes/{fid}", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .json(&json!({"parent_id": folder}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+
+    let r = c
+        .get(format!("{}/api/browse?folder_id={folder}", srv.base))
+        .header("Cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
+    let br: Value = r.json().await.unwrap();
+    assert_eq!(br["items"].as_array().unwrap().len(), 1);
+
+    // Rename
+    let r = c
+        .patch(format!("{}/api/nodes/{fid}", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .json(&json!({"name": "b.txt"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+
+    // Search
+    let r = c
+        .get(format!("{}/api/search?q=b.t", srv.base))
+        .header("Cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
+    let s: Value = r.json().await.unwrap();
+    assert_eq!(s["items"].as_array().unwrap().len(), 1);
+
+    // Share with max 1 download
+    let r = c
+        .post(format!("{}/api/nodes/{fid}/share", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .json(&json!({"max_downloads": 1}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 201);
+    let sh: Value = r.json().await.unwrap();
+    let token = sh["share"]["token"].as_str().unwrap().to_string();
+
+    // Public page
+    let r = c.get(format!("{}/s/{token}", srv.base)).send().await.unwrap();
+    assert_eq!(r.status(), 200);
+    let html = r.text().await.unwrap();
+    assert!(html.contains("b.txt"));
+
+    // Public download consumes the single allowed download
+    let r = c.get(format!("{}/s/{token}/download", srv.base)).send().await.unwrap();
+    assert_eq!(r.status(), 200);
+    assert_eq!(r.text().await.unwrap(), "hello world");
+    let r = c.get(format!("{}/s/{token}/download", srv.base)).send().await.unwrap();
+    assert_eq!(r.status(), 410);
+
+    // Copy
+    let r = c
+        .post(format!("{}/api/nodes/{fid}/copy", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 201);
+
+    // Delete folder recursively (file + copy = 3 nodes)
+    let r = c
+        .delete(format!("{}/api/nodes/{folder}", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    let d: Value = r.json().await.unwrap();
+    assert_eq!(d["deleted"].as_u64().unwrap(), 3);
+
+    // Logout then login again
+    let r = c
+        .post(format!("{}/api/auth/logout", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 204);
+
+    let r = c
+        .get(format!("{}/api/me", srv.base))
+        .header("Cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 401);
+
+    let (status, _) = login(&c, &srv.base, "alice", "secret123").await;
+    assert_eq!(status, 200);
+}
+
+#[tokio::test]
+async fn auth_failures_and_csrf() {
+    let srv = spawn().await;
+    let c = Client::new();
+
+    let (status, _) = register(&c, &srv.base, "bob").await;
+    assert_eq!(status, 200);
+
+    // Duplicate username
+    let (status, _) = register(&c, &srv.base, "bob").await;
+    assert_eq!(status, 409);
+
+    // Wrong password
+    let (status, _) = login(&c, &srv.base, "bob", "wrong-pass").await;
+    assert_eq!(status, 401);
+
+    // SQL injection probe must not authenticate and must not 500
+    let (status, _) = login(&c, &srv.base, "bob' OR 1=1 --", "x").await;
+    assert_eq!(status, 401);
+
+    // Unauthenticated requests
+    let r = c.get(format!("{}/api/browse", srv.base)).send().await.unwrap();
+    assert_eq!(r.status(), 401);
+
+    // Need valid login cookies for CSRF test
+    let (status, cookies) = login(&c, &srv.base, "bob", "secret123").await;
+    assert_eq!(status, 200);
+    let cookie = cookie_header(&cookies);
+
+    // Mutation without CSRF header is rejected
+    let r = c
+        .post(format!("{}/api/folders", srv.base))
+        .header("Cookie", &cookie)
+        .json(&json!({"name": "X"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 403);
+
+    // With CSRF it works
+    let csrf = cookies.get("csrf").cloned().unwrap();
+    let r = c
+        .post(format!("{}/api/folders", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .json(&json!({"name": "X"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 201);
+}
+
+#[tokio::test]
+async fn rate_limit_login() {
+    let srv = spawn().await;
+    let c = Client::new();
+    let mut saw_429 = false;
+    for i in 0..30 {
+        let (status, _) = login(&c, &srv.base, &format!("u{i}"), "wrong").await;
+        if status == 429 {
+            saw_429 = true;
+            break;
+        }
+    }
+    assert!(saw_429, "expected rate limit to kick in");
+}
+
+#[tokio::test]
+async fn share_expiry() {
+    let srv = spawn().await;
+    let c = Client::new();
+    let (_, cookies) = register(&c, &srv.base, "carol").await;
+    let csrf = cookies.get("csrf").cloned().unwrap();
+    let cookie = cookie_header(&cookies);
+
+    let form = reqwest::multipart::Form::new().part(
+        "file",
+        reqwest::multipart::Part::bytes(b"data".to_vec())
+            .file_name("f.txt")
+            .mime_str("text/plain")
+            .unwrap(),
+    );
+    let r = c
+        .post(format!("{}/api/files", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .multipart(form)
+        .send()
+        .await
+        .unwrap();
+    let up: Value = r.json().await.unwrap();
+    let fid = up["node"]["id"].as_i64().unwrap();
+
+    // expires_days = 0 means already expired
+    let r = c
+        .post(format!("{}/api/nodes/{fid}/share", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .json(&json!({"expires_days": 0}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 201);
+    let sh: Value = r.json().await.unwrap();
+    let token = sh["share"]["token"].as_str().unwrap().to_string();
+
+    let r = c.get(format!("{}/s/{token}/download", srv.base)).send().await.unwrap();
+    assert_eq!(r.status(), 410);
+}
+
+#[tokio::test]
+async fn quota_enforced() {
+    let srv = spawn().await;
+    let c = Client::new();
+    let (_, cookies) = register(&c, &srv.base, "dave").await;
+    let csrf = cookies.get("csrf").cloned().unwrap();
+    let cookie = cookie_header(&cookies);
+
+    // Lower quota to 6 bytes directly in the DB
+    let opts = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(srv.data_dir.join("app.db"))
+        .create_if_missing(true);
+    let pool = sqlx::SqlitePool::connect_with(opts).await.unwrap();
+    sqlx::query("UPDATE users SET quota_bytes = 6")
+        .execute(&pool)
+        .await
+        .unwrap();
+    pool.close().await;
+
+    let status = upload(&c, &srv.base, &cookie, &csrf, "one.txt", b"12345").await;
+    assert_eq!(status, 201);
+
+    let status = upload(&c, &srv.base, &cookie, &csrf, "two.txt", b"12345").await;
+    assert_eq!(status, 403);
+}
+
+#[tokio::test]
+async fn folder_move_cycle_rejected() {
+    let srv = spawn().await;
+    let c = Client::new();
+    let (_, cookies) = register(&c, &srv.base, "erin").await;
+    let csrf = cookies.get("csrf").cloned().unwrap();
+    let cookie = cookie_header(&cookies);
+
+    let mk = |name: String| {
+        let c = c.clone();
+        let base = srv.base.clone();
+        let cookie = cookie.clone();
+        let csrf = csrf.clone();
+        async move {
+            let r = c
+                .post(format!("{base}/api/folders"))
+                .header("Cookie", &cookie)
+                .header("X-CSRF-Token", &csrf)
+                .json(&json!({"name": name}))
+                .send()
+                .await
+                .unwrap();
+            r.json::<Value>().await.unwrap()["node"]["id"].as_i64().unwrap()
+        }
+    };
+
+    let a = mk("a".to_string()).await;
+    let b = mk("b".to_string()).await;
+
+    // move b into a
+    let r = c
+        .patch(format!("{}/api/nodes/{b}", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .json(&json!({"parent_id": a}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+
+    // move a into b => cycle => 400
+    let r = c
+        .patch(format!("{}/api/nodes/{a}", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .json(&json!({"parent_id": b}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 400);
+}
