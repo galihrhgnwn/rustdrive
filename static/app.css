@@ -25,6 +25,18 @@
   --radius-lg: 12px;
   --font: 'Geist', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --code-keyword: #8250df;
+  --code-string: #0a7d33;
+  --code-number: #0550ae;
+  --code-comment: #6e7781;
+  --code-def: #953800;
+  --code-var: #24292f;
+  --code-op: #cf222e;
+  --code-prop: #116329;
+  --code-atom: #0550ae;
+  --code-meta: #82071e;
+  --code-qual: #953800;
+  --code-builtin: #953800;
 }
 
 [data-theme="dark"] {
@@ -47,6 +59,18 @@
   --border-s: 0 0 0 1px rgba(255, 255, 255, 0.10);
   --border-m: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 1px 2px rgba(0, 0, 0, 0.4);
   --shadow-lg: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 4px 14px rgba(0, 0, 0, 0.5), 0 18px 44px -18px rgba(0, 0, 0, 0.6);
+  --code-keyword: #ff7b72;
+  --code-string: #a5d6ff;
+  --code-number: #79c0ff;
+  --code-comment: #8b949e;
+  --code-def: #d2a8ff;
+  --code-var: #e6edf3;
+  --code-op: #ff7b72;
+  --code-prop: #79c0ff;
+  --code-atom: #79c0ff;
+  --code-meta: #ffa657;
+  --code-qual: #ffa657;
+  --code-builtin: #ffa657;
 }
 
 html, body { height: 100%; overflow-x: clip; }
@@ -298,6 +322,63 @@ a:hover { text-decoration: underline; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* ---------- responsive ---------- */
+/* ---------- file preview ---------- */
+.modal-preview { max-width: 820px; }
+.preview-body { display: flex; justify-content: center; align-items: center; background: var(--surface-2); border-radius: var(--radius); margin: 6px 0 16px; padding: 12px; min-height: 120px; }
+.preview-img { max-width: 100%; max-height: 62vh; object-fit: contain; border-radius: 8px; }
+.preview-frame { width: 100%; height: 62vh; border: 0; border-radius: 8px; background: #fff; }
+.preview-media { max-width: 100%; max-height: 62vh; border-radius: 8px; }
+.preview-audio { width: 100%; }
+.info-file { display: flex; justify-content: center; color: var(--text-dim); margin-bottom: 14px; }
+.info-file svg { width: 44px; height: 44px; }
+
+/* ---------- code editor ---------- */
+.editor-overlay { position: fixed; inset: 0; z-index: 130; background: var(--bg); display: flex; flex-direction: column; }
+.editor-bar { display: flex; align-items: center; gap: 10px; padding: 0 12px; min-height: 52px; background: var(--surface); box-shadow: 0 1px 0 var(--hairline); }
+.editor-file { display: flex; align-items: center; gap: 8px; min-width: 0; font-weight: 600; font-size: 14px; }
+.editor-file strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 34vw; }
+.editor-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--success); flex-shrink: 0; }
+.editor-file.dirty .editor-dot { background: var(--danger); }
+.editor-lang { font-family: var(--mono); font-size: 11px; color: var(--text-dim); background: var(--surface-2); padding: 2px 7px; border-radius: 999px; flex-shrink: 0; }
+.editor-status { margin-left: auto; font-size: 12.5px; color: var(--text-dim); white-space: nowrap; }
+.editor-status[data-kind="error"], .editor-status[data-kind="warn"] { color: var(--danger); }
+.editor-tools { display: flex; align-items: center; gap: 4px; }
+.editor-tools .icon-btn.active { background: var(--accent-soft); color: var(--accent); }
+.editor-body { flex: 1; min-height: 0; }
+.editor-body .CodeMirror { height: 100%; font-family: var(--mono); font-size: 14px; background: var(--bg); color: var(--text); }
+.editor-body .CodeMirror-gutters { background: var(--surface-2); border-right: 1px solid var(--hairline); }
+.editor-body .CodeMirror-linenumber { color: var(--text-dim); }
+.editor-body .CodeMirror-activeline-background { background: var(--surface-2); }
+.editor-body .CodeMirror-cursor { border-left: 2px solid var(--accent); }
+.editor-body .CodeMirror-selected { background: var(--accent-soft); }
+.editor-body .CodeMirror-focused .CodeMirror-selected { background: var(--accent-soft); }
+.editor-body .CodeMirror-line::selection, .editor-body .CodeMirror-line > span::selection, .editor-body .CodeMirror-line > span > span::selection { background: var(--accent-soft); }
+.editor-body .CodeMirror-scroll { overflow: auto; }
+.cm-s-default .cm-keyword { color: var(--code-keyword); }
+.cm-s-default .cm-string, .cm-s-default .cm-string-2 { color: var(--code-string); }
+.cm-s-default .cm-number, .cm-s-default .cm-atom { color: var(--code-number); }
+.cm-s-default .cm-comment { color: var(--code-comment); font-style: italic; }
+.cm-s-default .cm-def, .cm-s-default .cm-variable-2 { color: var(--code-def); }
+.cm-s-default .cm-variable { color: var(--code-var); }
+.cm-s-default .cm-operator { color: var(--code-op); }
+.cm-s-default .cm-property { color: var(--code-prop); }
+.cm-s-default .cm-meta { color: var(--code-meta); }
+.cm-s-default .cm-qualifier { color: var(--code-qual); }
+.cm-s-default .cm-builtin { color: var(--code-builtin); }
+.cm-s-default .cm-header { color: var(--code-def); }
+.cm-s-default .cm-link { color: var(--accent); text-decoration: underline; }
+.cm-s-default .cm-url { color: var(--code-string); }
+.cm-s-default .cm-quote { color: var(--code-comment); font-style: italic; }
+.cm-s-default .cm-em { font-style: italic; }
+.cm-s-default .cm-strong { font-weight: 600; }
+.cm-s-default .cm-tag { color: var(--code-keyword); }
+.cm-s-default .cm-attribute { color: var(--code-prop); }
+.cm-s-default .cm-error { color: var(--danger); }
+.CodeMirror-dialog { position: absolute; left: 0; right: 0; background: var(--surface); color: var(--text); z-index: 15; padding: 6px 10px; box-shadow: 0 1px 0 var(--hairline); font-size: 13px; }
+.CodeMirror-dialog input { font: inherit; color: var(--text); background: var(--surface); border: 0; outline: none; padding: 2px 4px; }
+.CodeMirror-dialog-top { top: 0; }
+.CodeMirror-dialog-bottom { bottom: 0; }
+
 @media (max-width: 720px) {
   .sidebar { display: none; }
   .main { padding: 16px 12px; }
@@ -326,6 +407,14 @@ a:hover { text-decoration: underline; }
   .field-row .btn { width: 100%; }
   .modal-actions { flex-wrap: wrap; }
   .modal-actions .btn { flex: 1; min-width: 0; }
+  .editor-bar { flex-wrap: wrap; padding: 8px 10px; gap: 6px; min-height: 0; }
+  .editor-file { width: 100%; }
+  .editor-file strong { max-width: 60vw; }
+  .editor-status { order: 3; width: 100%; margin-left: 0; text-align: right; }
+  .editor-tools { margin-left: auto; }
+  .editor-tools .btn { padding: 8px 10px; }
+  .editor-tools .btn svg { width: 15px; height: 15px; }
+  .editor-body .CodeMirror { font-size: 13px; }
 }
 @media (max-width: 480px) {
   .table-head, .file-row { padding-left: 10px; }

@@ -642,3 +642,131 @@ async fn avatar_upload_flow() {
     let r = c.get(format!("{}/api/me/avatar", srv.base)).send().await.unwrap();
     assert_eq!(r.status(), 401);
 }
+
+#[tokio::test]
+async fn editor_content_flow() {
+    let srv = spawn().await;
+    let c = Client::new();
+
+    let (status, cookies) = register(&c, &srv.base, "edgy").await;
+    assert_eq!(status, 200);
+    let csrf = cookies.get("csrf").cloned().expect("csrf cookie");
+    let cookie = cookie_header(&cookies);
+
+    let (status, up) = {
+        let form = reqwest::multipart::Form::new().part(
+            "file",
+            reqwest::multipart::Part::bytes(b"let x = 1;\n".to_vec())
+                .file_name("a.js")
+                .mime_str("text/javascript")
+                .unwrap(),
+        );
+        let r = c
+            .post(format!("{}/api/files", srv.base))
+            .header("Cookie", &cookie)
+            .header("X-CSRF-Token", &csrf)
+            .multipart(form)
+            .send()
+            .await
+            .unwrap();
+        (r.status(), r.json::<Value>().await.unwrap())
+    };
+    assert_eq!(status, 201);
+    let fid = up["node"]["id"].as_i64().unwrap();
+
+    let r = c
+        .get(format!("{}/api/nodes/{fid}/content", srv.base))
+        .header("Cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    let v: Value = r.json().await.unwrap();
+    assert_eq!(v["content"], "let x = 1;\n");
+
+    let r = c
+        .put(format!("{}/api/nodes/{fid}/content", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .json(&json!({"content": "let y = 2;\n"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    let v: Value = r.json().await.unwrap();
+    assert_eq!(v["node"]["size_bytes"], "let y = 2;\n".len() as i64);
+
+    let r = c
+        .get(format!("{}/api/nodes/{fid}/content", srv.base))
+        .header("Cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
+    let v: Value = r.json().await.unwrap();
+    assert_eq!(v["content"], "let y = 2;\n");
+
+    let r = c
+        .get(format!("{}/api/nodes/{fid}/download", srv.base))
+        .header("Cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.text().await.unwrap(), "let y = 2;\n");
+
+    // Missing CSRF is rejected.
+    let r = c
+        .put(format!("{}/api/nodes/{fid}/content", srv.base))
+        .header("Cookie", &cookie)
+        .json(&json!({"content": "hax"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 403);
+}
+
+#[tokio::test]
+async fn editor_rejects_binary() {
+    let srv = spawn().await;
+    let c = Client::new();
+
+    let (status, cookies) = register(&c, &srv.base, "bina").await;
+    assert_eq!(status, 200);
+    let csrf = cookies.get("csrf").cloned().expect("csrf cookie");
+    let cookie = cookie_header(&cookies);
+
+    let png: Vec<u8> = vec![
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82,
+        0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137,
+        0, 0, 0, 11, 73, 68, 65, 84, 120, 156, 99, 96, 0, 2, 0, 0,
+        5, 0, 1, 122, 94, 171, 63, 0, 0, 0, 0, 73, 69, 78, 68,
+        174, 66, 96, 130,
+    ];
+    let form = reqwest::multipart::Form::new().part(
+        "file",
+        reqwest::multipart::Part::bytes(png)
+            .file_name("pix.png")
+            .mime_str("image/png")
+            .unwrap(),
+    );
+    let r = c
+        .post(format!("{}/api/files", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .multipart(form)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 201);
+    let up: Value = r.json().await.unwrap();
+    let fid = up["node"]["id"].as_i64().unwrap();
+
+    let r = c
+        .get(format!("{}/api/nodes/{fid}/content", srv.base))
+        .header("Cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 400);
+    let v: Value = r.json().await.unwrap();
+    assert_eq!(v["code"], "invalid_input");
+}

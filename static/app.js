@@ -52,6 +52,16 @@
       zoomIn: 'Zoom in', zoomOut: 'Zoom out', cropCancel: 'Cancel', cropDone: 'Done',
       badImage: 'That file could not be read as an image.',
       unsupportedType: 'Please choose a JPG, PNG, or WebP image.',
+      editorTitle: 'Code editor', saved: 'Saved', unsaved: 'Unsaved changes', saving: 'Saving…',
+      saveFailed: 'Save failed', save: 'Save', find: 'Find', wordWrap: 'Word wrap',
+      zoomFont: 'Font size', close: 'Close', download: 'Download',
+      undo: 'Undo', redo: 'Redo', type: 'Type', unknown: 'Unknown',
+      editorTooLarge: 'This file is too large to open in the editor (max 2 MB).',
+      binaryFile: 'Binary files cannot be opened in the editor.',
+      fileChanged: 'This file was changed on disk since you opened it.',
+      reloadFile: 'Reload', overwriteFile: 'Overwrite',
+      closeUnsaved: 'You have unsaved changes in this file.',
+      discard: 'Discard', keepEditing: 'Keep editing',
       noFolder: 'This folder is empty.',
       uploadFailed: 'Upload failed',
     },
@@ -104,6 +114,16 @@
       zoomIn: 'Perbesar', zoomOut: 'Perkecil', cropCancel: 'Batal', cropDone: 'Selesai',
       badImage: 'File tidak dapat dibaca sebagai gambar.',
       unsupportedType: 'Pilih gambar JPG, PNG, atau WebP.',
+      editorTitle: 'Editor kode', saved: 'Tersimpan', unsaved: 'Perubahan belum disimpan', saving: 'Menyimpan…',
+      saveFailed: 'Gagal menyimpan', save: 'Simpan', find: 'Cari', wordWrap: 'Bungkus kata',
+      zoomFont: 'Ukuran huruf', close: 'Tutup', download: 'Unduh',
+      undo: 'Urungkan', redo: 'Ulangi', type: 'Jenis', unknown: 'Tidak dikenal',
+      editorTooLarge: 'File terlalu besar untuk dibuka di editor (maks 2 MB).',
+      binaryFile: 'File biner tidak dapat dibuka di editor.',
+      fileChanged: 'File ini berubah di penyimpanan sejak dibuka.',
+      reloadFile: 'Muat ulang', overwriteFile: 'Timpa',
+      closeUnsaved: 'Ada perubahan yang belum disimpan di file ini.',
+      discard: 'Buang', keepEditing: 'Tetap edit',
       noFolder: 'Folder ini kosong.',
       uploadFailed: 'Unggah gagal',
     }
@@ -166,7 +186,13 @@
     eyeOff: '<path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/>',
     key: '<path d="m21 2-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4"/>',
     zoomIn: '<circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/><line x1="11" x2="11" y1="8" y2="14"/><line x1="8" x2="14" y1="11" y2="11"/>',
-    zoomOut: '<circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/><line x1="8" x2="14" y1="11" y2="11"/>'
+    zoomOut: '<circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/><line x1="8" x2="14" y1="11" y2="11"/>',
+    undo: '<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/>',
+    redo: '<path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 15-6.7L21 13"/>',
+    x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    save: '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>',
+    wrapText: '<line x1="3" x2="21" y1="6" y2="6"/><path d="M3 12h15a3 3 0 1 1 0 6h-4"/><polyline points="16 16 14 18 16 20"/><line x1="3" x2="10" y1="18" y2="18"/>',
+    info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>'
   };
   function svg(name) {
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON_PATHS[name] || ICON_PATHS.file}</svg>`;
@@ -797,6 +823,12 @@
         } catch (err) { toast(err.message, 'error'); }
         return;
       }
+      if (row && row.dataset.kind === 'file') {
+        const id = Number(row.dataset.id);
+        const node = state.items.find(n => n.id === id);
+        if (node) { openFileViewer(node); }
+        return;
+      }
 
       const crumb = e.target.closest('[data-crumb]');
       if (crumb) {
@@ -1384,6 +1416,312 @@
         }
       }
     };
+  }
+  /* ============ file viewer / code editor ============ */
+
+  const CODE_MODES = {
+    js: 'javascript', mjs: 'javascript', cjs: 'javascript', jsx: 'javascript',
+    ts: 'javascript', tsx: 'javascript',
+    rs: 'rust', py: 'python', java: 'clike', c: 'clike', h: 'clike',
+    cpp: 'clike', cc: 'clike', cxx: 'clike', hpp: 'clike', cs: 'text/x-csharp',
+    go: 'go', php: 'php', rb: 'ruby', kt: 'text/x-kotlin',
+    swift: 'swift', dart: 'dart', lua: 'lua',
+    sh: 'shell', bash: 'shell', zsh: 'shell', sql: 'sql',
+    html: 'htmlmixed', htm: 'htmlmixed', vue: 'htmlmixed',
+    css: 'css', scss: 'sass', sass: 'sass', less: 'css',
+    json: 'application/json', xml: 'xml',
+    yml: 'yaml', yaml: 'yaml', md: 'markdown', markdown: 'markdown',
+    toml: 'toml', ini: 'properties', env: 'shell', properties: 'properties',
+    conf: 'nginx', nginx: 'nginx', cfg: 'properties'
+  };
+
+  function langForName(name) {
+    const lower = String(name || '').toLowerCase();
+    if (lower === 'dockerfile') return 'dockerfile';
+    const ext = lower.split('.').pop() || '';
+    return CODE_MODES[ext] || null;
+  }
+
+  const TEXT_EXTS = new Set([
+    'txt', 'text', 'log', 'md', 'markdown', 'json', 'js', 'mjs', 'cjs', 'jsx',
+    'ts', 'tsx', 'rs', 'py', 'java', 'c', 'h', 'cpp', 'cc', 'cxx', 'hpp', 'cs',
+    'go', 'php', 'rb', 'kt', 'kts', 'swift', 'dart', 'lua', 'sh', 'bash', 'zsh',
+    'sql', 'html', 'htm', 'vue', 'css', 'scss', 'sass', 'less', 'xml', 'yml',
+    'yaml', 'toml', 'ini', 'env', 'properties', 'conf', 'nginx', 'cfg',
+    'dockerfile', 'gitignore', 'dockerignore', 'lock', 'sample', 'example',
+    'csv', 'tsv', 'svg'
+  ]);
+
+  function classifyNode(node) {
+    const ext = (node.name.split('.').pop() || '').toLowerCase();
+    const mime = (node.mime_type || '').toLowerCase();
+    if (mime.startsWith('image/') || ['jpg','jpeg','png','gif','webp','svg','bmp','ico','avif'].includes(ext)) return 'image';
+    if (ext === 'pdf' || mime === 'application/pdf') return 'pdf';
+    if (mime.startsWith('video/') || ['mp4','webm','ogv','mov','m4v'].includes(ext)) return 'video';
+    if (mime.startsWith('audio/') || ['mp3','wav','oga','m4a','flac','opus','aac'].includes(ext)) return 'audio';
+    if (['zip','rar','7z','tar','gz','bz2','xz'].includes(ext)) return 'archive';
+    if (TEXT_EXTS.has(ext) || mime.startsWith('text/') || mime === 'application/json') return 'text';
+    return 'text';
+  }
+
+  function openFileViewer(node) {
+    const kind = classifyNode(node);
+    if (kind === 'image') return openImageViewer(node);
+    if (kind === 'pdf') return openPdfViewer(node);
+    if (kind === 'video') return openMediaViewer(node, 'video');
+    if (kind === 'audio') return openMediaViewer(node, 'audio');
+    if (kind === 'archive') return openInfoViewer(node, 'archive');
+    return openEditor(node);
+  }
+
+  function openImageViewer(node) {
+    const ov = openModal(`
+      <div class="modal modal-preview">
+        <h2>${esc(node.name)}</h2>
+        <div class="preview-body"><img class="preview-img" src="/api/nodes/${node.id}/media" alt="${esc(node.name)}"></div>
+        <div class="modal-actions">
+          <button class="btn btn-ghost" data-close>${esc(t('close'))}</button>
+          <a class="btn btn-primary" href="/api/nodes/${node.id}/download">${svg('download')} ${esc(t('download'))}</a>
+        </div>
+      </div>`);
+    ov.querySelector('[data-close]').onclick = closeModal;
+  }
+
+  function openPdfViewer(node) {
+    const ov = openModal(`
+      <div class="modal modal-preview">
+        <h2>${esc(node.name)}</h2>
+        <div class="preview-body"><iframe class="preview-frame" src="/api/nodes/${node.id}/media"></iframe></div>
+        <div class="modal-actions">
+          <button class="btn btn-ghost" data-close>${esc(t('close'))}</button>
+          <a class="btn btn-primary" href="/api/nodes/${node.id}/download">${svg('download')} ${esc(t('download'))}</a>
+        </div>
+      </div>`);
+    ov.querySelector('[data-close]').onclick = closeModal;
+  }
+
+  function openMediaViewer(node, kind) {
+    const ov = openModal(`
+      <div class="modal modal-preview">
+        <h2>${esc(node.name)}</h2>
+        <div class="preview-body">${kind === 'video' ? `<video class="preview-media" src="/api/nodes/${node.id}/media" controls playsinline></video>` : `<audio class="preview-audio" src="/api/nodes/${node.id}/media" controls></audio>`}</div>
+        <div class="modal-actions">
+          <button class="btn btn-ghost" data-close>${esc(t('close'))}</button>
+          <a class="btn btn-primary" href="/api/nodes/${node.id}/download">${svg('download')} ${esc(t('download'))}</a>
+        </div>
+      </div>`);
+    ov.querySelector('[data-close]').onclick = closeModal;
+  }
+
+  function openInfoViewer(node, kind) {
+    const ov = openModal(`
+      <div class="modal">
+        <h2>${esc(node.name)}</h2>
+        <div class="info-file">${kind === 'archive' ? svg('archive') : svg('file')}</div>
+        <div class="profile-info">
+          <div class="info-row"><span>${esc(t('type'))}</span><strong>${esc(node.mime_type || t('unknown'))}</strong></div>
+          <div class="info-row"><span>${esc(t('size'))}</span><strong>${esc(formatBytes(node.size_bytes))}</strong></div>
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-ghost" data-close>${esc(t('close'))}</button>
+          <a class="btn btn-primary" href="/api/nodes/${node.id}/download">${svg('download')} ${esc(t('download'))}</a>
+        </div>
+      </div>`);
+    ov.querySelector('[data-close]').onclick = closeModal;
+  }
+
+  let cmLoading = null;
+  function loadCodemirror() {
+    if (window.CodeMirror) return Promise.resolve();
+    if (cmLoading) return cmLoading;
+    cmLoading = new Promise((resolve, reject) => {
+      const l = document.createElement('link');
+      l.rel = 'stylesheet';
+      l.href = '/static/vendor/cm/codemirror.bundle.css?v=1';
+      const s = document.createElement('script');
+      s.src = '/static/vendor/cm/codemirror.bundle.js?v=1';
+      s.onload = () => resolve();
+      s.onerror = () => reject(new Error(t('saveFailed')));
+      document.head.appendChild(l);
+      document.head.appendChild(s);
+    });
+    return cmLoading;
+  }
+
+  async function openEditor(node) {
+    if ((node.size_bytes || 0) > 2 * 1024 * 1024) { toast(t('editorTooLarge'), 'error'); return; }
+    try { await loadCodemirror(); }
+    catch (err) { toast(err.message || t('editorTitle'), 'error'); return; }
+
+    let data;
+    try {
+      data = await api(`/api/nodes/${node.id}/content`);
+    } catch (err) {
+      if (err.status === 413) toast(t('editorTooLarge'), 'error');
+      else if (err.status === 400) openInfoViewer(node, 'binary');
+      else toast(err.message, 'error');
+      return;
+    }
+
+    const lang = langForName(node.name);
+    const ov = document.createElement('div');
+    ov.className = 'editor-overlay';
+    ov.innerHTML = `
+      <div class="editor-bar">
+        <div class="editor-file" id="editor-file"><span class="editor-dot"></span><strong>${esc(node.name)}</strong><span class="editor-lang">${esc(lang || 'text')}</span></div>
+        <div class="editor-status" id="editor-status">${esc(t('saved'))}</div>
+        <div class="editor-tools">
+          <button class="btn btn-primary" id="editor-save">${svg('save')} ${esc(t('save'))}</button>
+          <button class="icon-btn" id="editor-undo" title="${esc(t('undo'))}">${svg('undo')}</button>
+          <button class="icon-btn" id="editor-redo" title="${esc(t('redo'))}">${svg('redo')}</button>
+          <button class="icon-btn" id="editor-find" title="${esc(t('find'))}">${svg('search')}</button>
+          <button class="icon-btn" id="editor-wrap" title="${esc(t('wordWrap'))}">${svg('wrapText')}</button>
+          <button class="icon-btn" id="editor-font-down" title="${esc(t('zoomOut'))}">${svg('zoomOut')}</button>
+          <button class="icon-btn" id="editor-font-up" title="${esc(t('zoomIn'))}">${svg('zoomIn')}</button>
+          <a class="icon-btn" href="/api/nodes/${node.id}/download" title="${esc(t('download'))}">${svg('download')}</a>
+          <button class="icon-btn" id="editor-close" title="${esc(t('close'))}">${svg('x')}</button>
+        </div>
+      </div>
+      <div class="editor-body"><textarea id="editor-ta"></textarea></div>`;
+    document.body.appendChild(ov);
+
+    const ta = ov.querySelector('#editor-ta');
+    const statusEl = ov.querySelector('#editor-status');
+    const fileEl = ov.querySelector('#editor-file');
+    let cm = null;
+    let dirty = false;
+    let baseSha = data.sha256 || null;
+    let closed = false;
+    let initLoad = true;
+
+    function setStatus(txt, kind) {
+      statusEl.textContent = txt;
+      statusEl.dataset.kind = kind || '';
+    }
+    function markDirty(v) {
+      dirty = v;
+      fileEl.classList.toggle('dirty', v);
+      setStatus(v ? t('unsaved') : t('saved'), v ? 'warn' : '');
+    }
+
+    try {
+      cm = CodeMirror.fromTextArea(ta, {
+        mode: lang || null,
+        lineNumbers: true,
+        styleActiveLine: true,
+        autoCloseBrackets: true,
+        matchBrackets: true,
+        indentUnit: 2,
+        tabSize: 2,
+        indentWithTabs: false,
+        lineWrapping: false,
+        spellcheck: false,
+        viewportMargin: Infinity,
+        extraKeys: {
+          'Ctrl-S': () => doSave(),
+          'Cmd-S': () => doSave(),
+          'Ctrl-H': () => cm.execCommand('replace'),
+          'Cmd-H': () => cm.execCommand('replace')
+        }
+      });
+      cm.on('change', () => { if (!initLoad && !dirty) markDirty(true); });
+      cm.setValue(data.content);
+      initLoad = false;
+      cm.clearHistory();
+      cm.refresh();
+    } catch (err) {
+      ov.remove();
+      toast(err.message, 'error');
+      return;
+    }
+
+    async function doSave() {
+      if (!dirty) { setStatus(t('saved')); return; }
+      setStatus(t('saving'), 'busy');
+      try {
+        const res = await api(`/api/nodes/${node.id}/content`, { method: 'PUT', json: { content: cm.getValue(), base_sha256: baseSha } });
+        baseSha = res.sha256 || baseSha;
+        markDirty(false);
+        setStatus(t('saved'));
+      } catch (err) {
+        if (err.status === 409) await askConflict();
+        else { setStatus(t('saveFailed'), 'error'); toast(err.message, 'error'); }
+      }
+    }
+
+    async function askConflict() {
+      const choice = await new Promise(resolve => {
+        const ovc = openModal(`
+          <div class="modal">
+            <h2>${esc(t('fileChanged'))}</h2>
+            <div class="modal-actions">
+              <button class="btn btn-ghost" id="conflict-keep">${esc(t('keepEditing'))}</button>
+              <button class="btn btn-ghost" id="conflict-reload">${esc(t('reloadFile'))}</button>
+              <button class="btn btn-danger" id="conflict-overwrite">${esc(t('overwriteFile'))}</button>
+            </div>
+          </div>`);
+        ovc.querySelector('#conflict-keep').onclick = () => { closeModal(); resolve('keep'); };
+        ovc.querySelector('#conflict-reload').onclick = () => { closeModal(); resolve('reload'); };
+        ovc.querySelector('#conflict-overwrite').onclick = () => { closeModal(); resolve('overwrite'); };
+      });
+      if (choice === 'keep') return;
+      if (choice === 'reload') {
+        try {
+          const fresh = await api(`/api/nodes/${node.id}/content`);
+          cm.setValue(fresh.content);
+          baseSha = fresh.sha256;
+          cm.clearHistory();
+          markDirty(false);
+        } catch (e) { toast(e.message, 'error'); }
+        return;
+      }
+      if (choice === 'overwrite') {
+        try {
+          const res = await api(`/api/nodes/${node.id}/content`, { method: 'PUT', json: { content: cm.getValue() } });
+          baseSha = res.sha256 || baseSha;
+          markDirty(false);
+        } catch (e) { setStatus(t('saveFailed'), 'error'); toast(e.message, 'error'); }
+      }
+    }
+
+    function cleanup() {
+      if (closed) return;
+      closed = true;
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      ov.remove();
+    }
+    function onBeforeUnload(e) {
+      if (dirty) { e.preventDefault(); e.returnValue = ''; }
+    }
+    function onKey(e) {
+      if (e.key === 'Escape' && !document.querySelector('.CodeMirror-dialog')) {
+        e.stopPropagation();
+        askBeforeClose();
+      }
+    }
+    function askBeforeClose() {
+      if (!dirty) { cleanup(); return; }
+      confirmModal(t('closeUnsaved'), '', t('discard'), true).then(ok => { if (ok) cleanup(); });
+    }
+    window.addEventListener('beforeunload', onBeforeUnload);
+    window.addEventListener('keydown', onKey);
+
+    ov.querySelector('#editor-save').onclick = doSave;
+    ov.querySelector('#editor-undo').onclick = () => cm.undo();
+    ov.querySelector('#editor-redo').onclick = () => cm.redo();
+    ov.querySelector('#editor-find').onclick = () => cm.execCommand('find');
+    ov.querySelector('#editor-wrap').onclick = () => {
+      const w = !cm.getOption('lineWrapping');
+      cm.setOption('lineWrapping', w);
+      ov.querySelector('#editor-wrap').classList.toggle('active', w);
+    };
+    const fontSize = { v: 14 };
+    function applyFont() { ov.querySelector('.CodeMirror').style.fontSize = fontSize.v + 'px'; }
+    ov.querySelector('#editor-font-up').onclick = () => { fontSize.v = Math.min(24, fontSize.v + 1); applyFont(); };
+    ov.querySelector('#editor-font-down').onclick = () => { fontSize.v = Math.max(10, fontSize.v - 1); applyFont(); };
+    ov.querySelector('#editor-close').onclick = askBeforeClose;
+    setTimeout(() => { cm.refresh(); cm.focus(); }, 30);
   }
 
   init().catch(() => render());

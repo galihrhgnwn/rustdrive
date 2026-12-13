@@ -11,6 +11,7 @@ use crate::state::AppState;
 
 pub mod auth;
 pub mod account;
+pub mod editor;
 pub mod config;
 pub mod error;
 pub mod files;
@@ -72,6 +73,8 @@ pub fn build_app(state: AppState) -> Router {
         .route("/api/browse", get(files::browse))
         .route("/api/search", get(files::search))
         .route("/api/nodes/{id}", patch(files::patch_node).delete(files::delete_node))
+        .route("/api/nodes/{id}/content", get(editor::read_content).put(editor::write_content))
+        .route("/api/nodes/{id}/media", get(editor::media_preview))
         .route("/api/nodes/{id}/download", get(files::download))
         .route("/api/nodes/{id}/copy", post(files::copy_node))
         .route("/api/nodes/{id}/share", post(share::create))
