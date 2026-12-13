@@ -9,6 +9,7 @@ pub struct User {
     pub quota_bytes: i64,
     pub quota_used: i64,
     pub password_hash: String,
+    pub avatar: Option<String>,
     pub created_at: i64,
 }
 
@@ -20,10 +21,13 @@ pub struct UserDto {
     pub quota_bytes: i64,
     pub quota_used: i64,
     pub created_at: String,
+    pub avatar: Option<String>,
+    pub avatar_url: Option<String>,
 }
 
 impl From<User> for UserDto {
     fn from(u: User) -> Self {
+        let avatar_url = u.avatar.as_ref().map(|_| "/api/me/avatar".to_string());
         Self {
             id: u.id,
             username: u.username,
@@ -31,6 +35,8 @@ impl From<User> for UserDto {
             quota_bytes: u.quota_bytes,
             quota_used: u.quota_used,
             created_at: iso(u.created_at),
+            avatar: u.avatar,
+            avatar_url,
         }
     }
 }

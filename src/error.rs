@@ -31,6 +31,10 @@ impl ApiError {
         Self::new(StatusCode::FORBIDDEN, "forbidden", msg)
     }
 
+    pub fn not_implemented(msg: impl Into<String>) -> Self {
+        Self::new(StatusCode::NOT_IMPLEMENTED, "not_implemented", msg)
+    }
+
     pub fn not_found(msg: impl Into<String>) -> Self {
         Self::new(StatusCode::NOT_FOUND, "not_found", msg)
     }

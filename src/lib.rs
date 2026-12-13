@@ -10,6 +10,7 @@ use tower_http::services::ServeDir;
 use crate::state::AppState;
 
 pub mod auth;
+pub mod account;
 pub mod config;
 pub mod error;
 pub mod files;
@@ -61,6 +62,11 @@ pub fn build_app(state: AppState) -> Router {
         .route("/api/auth/login", post(auth::login))
         .route("/api/auth/logout", post(auth::logout))
         .route("/api/me", get(auth::me))
+        .route("/api/me/avatar", post(account::upload_avatar).get(account::get_avatar))
+        .route("/api/me/password", patch(account::change_password))
+        .route("/api/me/username", patch(account::change_username))
+        .route("/api/me/email", patch(account::change_email))
+        .route("/api/auth/forgot-password", post(auth::forgot_password))
         .route("/api/files", post(files::upload))
         .route("/api/folders", post(files::create_folder))
         .route("/api/browse", get(files::browse))

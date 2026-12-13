@@ -31,7 +31,27 @@
       renamed: 'Renamed', moved: 'Moved', deleted: 'Deleted', copied: 'Copied',
       confirmText: 'Confirm', cancelText: 'Cancel',
       theme: 'Theme', lang: 'Language',
-      editProfile: 'Edit profile', accountSettings: 'Account settings', notAvailable: 'This feature is not available yet.',
+      editProfile: 'Edit profile', accountSettings: 'Account settings',
+      profileTitle: 'Profile', photoLabel: 'Photo', changePhoto: 'Change photo',
+      profileUpdated: 'Profile updated', avatarUpdated: 'Profile picture updated',
+      usernameInfo: 'Username', emailInfo: 'Email', memberSince: 'Member since',
+      settingsTitle: 'Account settings', passwordSection: 'Change password',
+      currentPassword: 'Current password', newPassword: 'New password', confirmPassword: 'Confirm new password',
+      passwordHint: 'At least 8 characters.', passwordMismatch: 'New passwords do not match.',
+      passwordChanged: 'Password changed successfully', usernameSection: 'Change username',
+      emailSection: 'Change email', saveChanges: 'Save changes', saved: 'Saved',
+      usernameUpdated: 'Username updated', emailUpdated: 'Email updated',
+      showPassword: 'Show password', hidePassword: 'Hide password',
+      forgotPassword: 'Forgot password?', forgotTitle: 'Reset password',
+      forgotSub: 'Enter your email address and we will send you a reset link.',
+      forgotEmailPlaceholder: 'you@example.com', sendResetLink: 'Send reset link',
+      recoveryNotImplemented: 'Password recovery is not implemented yet. No email will be sent.',
+      resetPasswordTitle: 'Set a new password', resetPasswordSub: 'Enter a new password for your account.',
+      resetPlaceholderNote: 'Password reset links are not available yet. Email delivery is not configured, so this form is a placeholder and cannot be submitted.',
+      cropTitle: 'Crop photo', cropHint: 'Drag to move, scroll or pinch to zoom.',
+      zoomIn: 'Zoom in', zoomOut: 'Zoom out', cropCancel: 'Cancel', cropDone: 'Done',
+      badImage: 'That file could not be read as an image.',
+      unsupportedType: 'Please choose a JPG, PNG, or WebP image.',
       noFolder: 'This folder is empty.',
       uploadFailed: 'Upload failed',
     },
@@ -63,7 +83,27 @@
       renamed: 'Nama diubah', moved: 'Dipindahkan', deleted: 'Dihapus', copied: 'Disalin',
       confirmText: 'Konfirmasi', cancelText: 'Batal',
       theme: 'Tema', lang: 'Bahasa',
-      editProfile: 'Ubah profil', accountSettings: 'Pengaturan akun', notAvailable: 'Fitur ini belum tersedia.',
+      editProfile: 'Ubah profil', accountSettings: 'Pengaturan akun',
+      profileTitle: 'Profil', photoLabel: 'Foto', changePhoto: 'Ubah foto',
+      profileUpdated: 'Profil diperbarui', avatarUpdated: 'Foto profil diperbarui',
+      usernameInfo: 'Nama pengguna', emailInfo: 'Email', memberSince: 'Anggota sejak',
+      settingsTitle: 'Pengaturan akun', passwordSection: 'Ubah kata sandi',
+      currentPassword: 'Kata sandi saat ini', newPassword: 'Kata sandi baru', confirmPassword: 'Ulangi kata sandi baru',
+      passwordHint: 'Minimal 8 karakter.', passwordMismatch: 'Kata sandi baru tidak cocok.',
+      passwordChanged: 'Kata sandi berhasil diubah', usernameSection: 'Ubah nama pengguna',
+      emailSection: 'Ubah email', saveChanges: 'Simpan perubahan', saved: 'Tersimpan',
+      usernameUpdated: 'Nama pengguna diperbarui', emailUpdated: 'Email diperbarui',
+      showPassword: 'Tampilkan kata sandi', hidePassword: 'Sembunyikan kata sandi',
+      forgotPassword: 'Lupa kata sandi?', forgotTitle: 'Atur ulang kata sandi',
+      forgotSub: 'Masukkan alamat email Anda dan kami akan mengirimkan tautan atur ulang.',
+      forgotEmailPlaceholder: 'anda@contoh.com', sendResetLink: 'Kirim tautan atur ulang',
+      recoveryNotImplemented: 'Pemulihan kata sandi belum diimplementasikan. Tidak ada email yang dikirim.',
+      resetPasswordTitle: 'Buat kata sandi baru', resetPasswordSub: 'Masukkan kata sandi baru untuk akun Anda.',
+      resetPlaceholderNote: 'Tautan atur ulang kata sandi belum tersedia. Pengiriman email belum dikonfigurasi, jadi formulir ini hanya placeholder dan tidak dapat dikirim.',
+      cropTitle: 'Potong foto', cropHint: 'Geser untuk memindahkan, gulir atau cubit untuk memperbesar.',
+      zoomIn: 'Perbesar', zoomOut: 'Perkecil', cropCancel: 'Batal', cropDone: 'Selesai',
+      badImage: 'File tidak dapat dibaca sebagai gambar.',
+      unsupportedType: 'Pilih gambar JPG, PNG, atau WebP.',
       noFolder: 'Folder ini kosong.',
       uploadFailed: 'Unggah gagal',
     }
@@ -80,7 +120,8 @@
     shares: [],
     view: 'files',     // files | shares
     search: null,      // active search term or null
-    quota: { used: 0, total: 0 }
+    quota: { used: 0, total: 0 },
+    avatarBust: 0
   };
 
   const $ = sel => document.querySelector(sel);
@@ -118,7 +159,14 @@
     monitor: '<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>',
     more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
     settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
-    logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/>'
+    logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/>',
+    user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+    mail: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
+    eye: '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+    eyeOff: '<path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/>',
+    key: '<path d="m21 2-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4"/>',
+    zoomIn: '<circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/><line x1="11" x2="11" y1="8" y2="14"/><line x1="8" x2="14" y1="11" y2="11"/>',
+    zoomOut: '<circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/><line x1="8" x2="14" y1="11" y2="11"/>'
   };
   function svg(name) {
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON_PATHS[name] || ICON_PATHS.file}</svg>`;
@@ -195,6 +243,14 @@
     try {
       return new Intl.DateTimeFormat(lang === 'id' ? 'id-ID' : 'en-US', { dateStyle: 'medium' }).format(new Date(iso));
     } catch (_) { return iso; }
+  }
+
+  function avatarMark(size) {
+    const u = state.user || {};
+    if (u.avatar_url) {
+      return `<span class="avatar-img" style="width:${size}px;height:${size}px"><img src="${u.avatar_url}?v=${state.avatarBust || 1}" alt="" loading="lazy"></span>`;
+    }
+    return `<span class="avatar">${esc(u.username ? u.username.slice(0, 1).toUpperCase() : '?')}</span>`;
   }
 
   function fileIcon(name, mime) {
@@ -313,6 +369,9 @@
               <label>${esc(t('password'))}</label>
               <input id="auth-password" type="password" autocomplete="current-password" maxlength="128">
             </div>
+            <div id="forgot-wrap" style="text-align:right;margin:-4px 0 14px;display:none">
+              <button id="forgot-btn" type="button" style="color:var(--accent);font-size:13px;font-weight:500">${esc(t('forgotPassword'))}</button>
+            </div>
             <div class="form-error" id="auth-error"></div>
             <button class="btn btn-primary btn-block" type="submit">${esc(t('signIn'))}</button>
           </form>
@@ -352,11 +411,13 @@
       identLabel.textContent = t(up ? 'username' : 'identifier');
       identInput.style.display = up ? 'none' : '';
       passInput.autocomplete = up ? 'new-password' : 'current-password';
+      $('#forgot-wrap').style.display = up ? 'none' : '';
       errorEl.textContent = '';
       form.querySelector('button[type=submit]').textContent = t(up ? 'signUp' : 'signIn');
     }
 
     toggle.onclick = () => setMode(mode === 'login' ? 'register' : 'login');
+    $('#forgot-btn').onclick = e => { e.preventDefault(); openForgotModal(); };
     $('#theme-btn').onclick = cycleTheme;
     $('#lang-btn').onclick = () => { cycleLang(); };
 
@@ -420,7 +481,7 @@
           <button class="icon-btn" id="lang-btn" title="${esc(t('lang'))}">${lang === 'en' ? 'EN' : 'ID'}</button>
           <div class="profile-wrap" id="profile-wrap">
             <button class="avatar-btn" id="profile-btn" title="${esc(state.user.username)}" aria-haspopup="true" aria-expanded="false">
-              <span class="avatar">${esc(state.user.username.slice(0, 1).toUpperCase())}</span>
+              ${avatarMark(26)}
             </button>
             <div class="profile-menu" id="profile-menu" role="menu">
               <button role="menuitem" data-prof="profile">${svg('pencil')} ${esc(t('editProfile'))}</button>
@@ -477,8 +538,10 @@
         try { await api('/api/auth/logout', { method: 'POST' }); } catch (_) {}
         state.user = null;
         render();
-      } else {
-        toast(t('notAvailable'), 'info');
+      } else if (act === 'profile') {
+        openProfileModal();
+      } else if (act === 'settings') {
+        openSettingsModal();
       }
     };
     $('#new-folder-btn').onclick = onNewFolder;
@@ -936,6 +999,390 @@
         };
         toast(t('linkCreated'), 'success');
       } catch (err) { toast(err.message, 'error'); }
+    };
+  }
+
+    /* ============ profile & account ============ */
+
+  function pwField(name, label, autocomplete) {
+    return `
+      <div class="field">
+        <label for="pw-${name}">${esc(label)}</label>
+        <div class="pw-wrap">
+          <input id="pw-${name}" type="password" autocomplete="${autocomplete}" maxlength="128">
+          <button type="button" class="icon-btn pw-toggle" data-for="${name}" title="${esc(t('showPassword'))}">${svg('eye')}</button>
+        </div>
+      </div>`;
+  }
+
+  function bindPwToggles(root) {
+    root.querySelectorAll('.pw-toggle').forEach(btn => {
+      btn.onclick = () => {
+        const input = root.querySelector('#pw-' + btn.dataset.for);
+        if (!input) return;
+        const show = input.type === 'password';
+        input.type = show ? 'text' : 'password';
+        btn.title = t(show ? 'hidePassword' : 'showPassword');
+        btn.innerHTML = svg(show ? 'eyeOff' : 'eye');
+      };
+    });
+  }
+
+  function openProfileModal() {
+    const u = state.user;
+    const ov = openModal(`
+      <div class="modal modal-profile">
+        <h2>${esc(t('profileTitle'))}</h2>
+        <div class="profile-head">
+          <div class="profile-avatar">${avatarMark(72)}</div>
+          <div>
+            <div class="profile-name">${esc(u.username)}</div>
+            <div class="profile-email">${esc(u.email)}</div>
+          </div>
+        </div>
+        <button class="btn btn-ghost btn-block" id="change-photo-btn">${svg('upload')} ${esc(t('changePhoto'))}</button>
+        <div class="profile-info">
+          <div class="info-row"><span>${esc(t('usernameInfo'))}</span><strong>${esc(u.username)}</strong></div>
+          <div class="info-row"><span>${esc(t('emailInfo'))}</span><strong>${esc(u.email)}</strong></div>
+          <div class="info-row"><span>${esc(t('memberSince'))}</span><strong>${esc(formatDate(u.created_at))}</strong></div>
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-primary" data-close>${esc(t('close'))}</button>
+        </div>
+        <input type="file" id="avatar-file-input" accept="image/jpeg,image/png,image/webp" hidden>
+      </div>`);
+    ov.querySelector('[data-close]').onclick = closeModal;
+    ov.querySelector('#change-photo-btn').onclick = () => ov.querySelector('#avatar-file-input').click();
+    ov.querySelector('#avatar-file-input').onchange = e => {
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      e.target.value = '';
+      openCropper(f);
+    };
+  }
+
+  function openCropper(file) {
+    const mimeOk = ['image/jpeg', 'image/png', 'image/webp'].includes(file.type);
+    if (!mimeOk) { toast(t('unsupportedType'), 'error'); return; }
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const ov = openModal(`
+        <div class="modal modal-crop">
+          <h2>${esc(t('cropTitle'))}</h2>
+          <p class="crop-hint">${esc(t('cropHint'))}</p>
+          <div class="crop-stage"><div class="crop-viewport" id="crop-viewport"><img id="crop-img" src="${url}" alt=""></div></div>
+          <div class="crop-tools">
+            <button type="button" class="icon-btn" id="crop-zoom-out" title="${esc(t('zoomOut'))}">${svg('zoomOut')}</button>
+            <input type="range" id="crop-zoom" min="0" max="1" step="0.001" value="1">
+            <button type="button" class="icon-btn" id="crop-zoom-in" title="${esc(t('zoomIn'))}">${svg('zoomIn')}</button>
+          </div>
+          <div class="modal-actions">
+            <button class="btn btn-ghost" data-close>${esc(t('cropCancel'))}</button>
+            <button class="btn btn-primary" id="crop-done">${esc(t('cropDone'))}</button>
+          </div>
+        </div>`);
+      const vp = ov.querySelector('#crop-viewport');
+      const cImg = ov.querySelector('#crop-img');
+      const winW = window.innerWidth;
+      const winH = window.innerHeight;
+      const vpSize = Math.max(180, Math.min(360, winW - 56, winH - 320));
+      vp.style.width = vpSize + 'px';
+      vp.style.height = vpSize + 'px';
+
+      let scale, tx, ty;
+      const baseW = img.naturalWidth, baseH = img.naturalHeight;
+      const cover = Math.max(vpSize / baseW, vpSize / baseH);
+      const minScale = cover;
+      const maxScale = Math.max(4, cover * 3);
+      scale = cover;
+      tx = (vpSize - baseW * scale) / 2;
+      ty = (vpSize - baseH * scale) / 2;
+
+      cImg.style.width = baseW + 'px';
+      cImg.style.height = baseH + 'px';
+      cImg.style.transformOrigin = '0 0';
+
+      function clamp() {
+        const minX = vpSize - baseW * scale;
+        const minY = vpSize - baseH * scale;
+        tx = Math.min(0, Math.max(minX, tx));
+        ty = Math.min(0, Math.max(minY, ty));
+      }
+      function syncSlider() {
+        ov.querySelector('#crop-zoom').value = ((scale - minScale) / (maxScale - minScale)).toFixed(3);
+      }
+      function applyTransform() {
+        cImg.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`;
+        syncSlider();
+      }
+      function setZoom(ns, px, py) {
+        ns = Math.min(maxScale, Math.max(minScale, ns));
+        const rect = vp.getBoundingClientRect();
+        const cx = (px == null ? rect.left + rect.width / 2 : px) - rect.left;
+        const cy = (py == null ? rect.top + rect.height / 2 : py) - rect.top;
+        const ix = (cx - tx) / scale;
+        const iy = (cy - ty) / scale;
+        scale = ns;
+        tx = cx - ix * scale;
+        ty = cy - iy * scale;
+        clamp();
+        applyTransform();
+      }
+      applyTransform();
+
+      let dragging = false, sx = 0, sy = 0, stx = 0, sty = 0;
+      function onMove(e) {
+        if (!dragging) return;
+        tx = stx + (e.clientX - sx);
+        ty = sty + (e.clientY - sy);
+        clamp();
+        applyTransform();
+      }
+      function onUp() {
+        dragging = false;
+        vp.style.cursor = 'grab';
+      }
+      vp.addEventListener('mousedown', e => {
+        dragging = true; sx = e.clientX; sy = e.clientY; stx = tx; sty = ty;
+        vp.style.cursor = 'grabbing';
+      });
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+
+      const touches = new Map();
+      vp.addEventListener('touchstart', e => {
+        e.preventDefault();
+        for (const t of e.changedTouches) touches.set(t.identifier, { x: t.clientX, y: t.clientY });
+      }, { passive: false });
+      vp.addEventListener('touchmove', e => {
+        e.preventDefault();
+        if (touches.size <= 1 && e.touches.length === 1) {
+          const t = e.touches[0];
+          const prev = touches.get(t.identifier);
+          if (prev) {
+            tx += t.clientX - prev.x;
+            ty += t.clientY - prev.y;
+            clamp();
+            applyTransform();
+            touches.set(t.identifier, { x: t.clientX, y: t.clientY });
+          }
+        } else if (e.touches.length >= 2) {
+          const arr = [...e.touches];
+          const p0 = touches.get(arr[0].identifier);
+          const p1 = touches.get(arr[1].identifier);
+          if (p0 && p1) {
+            const d0 = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+            const d1 = Math.hypot(arr[1].clientX - arr[0].clientX, arr[1].clientY - arr[0].clientY);
+            if (d0 > 0) {
+              const cx = (arr[0].clientX + arr[1].clientX) / 2;
+              const cy = (arr[0].clientY + arr[1].clientY) / 2;
+              setZoom(scale * (d1 / d0), cx, cy);
+            }
+          }
+          for (const t of e.changedTouches) touches.set(t.identifier, { x: t.clientX, y: t.clientY });
+        }
+      }, { passive: false });
+      vp.addEventListener('touchend', e => {
+        for (const t of e.changedTouches) touches.delete(t.identifier);
+      });
+
+      vp.addEventListener('wheel', e => {
+        e.preventDefault();
+        setZoom(scale * (e.deltaY < 0 ? 1.1 : 0.9), e.clientX, e.clientY);
+      }, { passive: false });
+
+      ov.querySelector('#crop-zoom-in').onclick = () => setZoom(scale * 1.15);
+      ov.querySelector('#crop-zoom-out').onclick = () => setZoom(scale / 1.15);
+      ov.querySelector('#crop-zoom').oninput = e => {
+        const v = parseFloat(e.target.value);
+        setZoom(minScale + v * (maxScale - minScale));
+      };
+
+      const cleanup = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        URL.revokeObjectURL(url);
+      };
+      ov.querySelector('[data-close]').onclick = () => { cleanup(); closeModal(); };
+
+      ov.querySelector('#crop-done').onclick = async () => {
+        const size = 512;
+        const cv = document.createElement('canvas');
+        cv.width = size; cv.height = size;
+        const ctx = cv.getContext('2d');
+        const sx0 = -tx / scale;
+        const sy0 = -ty / scale;
+        const sw = vpSize / scale;
+        const sh = vpSize / scale;
+        ctx.drawImage(img, sx0, sy0, sw, sh, 0, 0, size, size);
+        let blob = null;
+        try { blob = await new Promise(r => cv.toBlob(r, 'image/webp', 0.85)); } catch (_) {}
+        cleanup();
+        closeModal();
+        if (!blob) { toast(t('badImage'), 'error'); return; }
+        await uploadAvatar(blob);
+      };
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); toast(t('badImage'), 'error'); };
+    img.src = url;
+  }
+
+  async function uploadAvatar(blob) {
+    const fd = new FormData();
+    fd.append('file', blob, 'avatar.webp');
+    try {
+      const csrf = getCookie('csrf');
+      const headers = {};
+      if (csrf) headers['X-CSRF-Token'] = csrf;
+      const res = await fetch('/api/me/avatar', { method: 'POST', body: fd, headers, credentials: 'same-origin' });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data && data.error ? data.error : t('errors.generic'));
+      state.user = data.user;
+      state.avatarBust = (state.avatarBust || 0) + 1;
+      render();
+      toast(t('avatarUpdated'), 'success');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  }
+
+  function openSettingsModal() {
+    const ov = openModal(`
+      <div class="modal modal-settings">
+        <h2>${esc(t('settingsTitle'))}</h2>
+
+        <div class="settings-section">
+          <h3>${esc(t('passwordSection'))}</h3>
+          <form id="password-form" autocomplete="off">
+            ${pwField('current', t('currentPassword'), 'current-password')}
+            ${pwField('new', t('newPassword'), 'new-password')}
+            ${pwField('confirm', t('confirmPassword'), 'new-password')}
+            <p class="hint">${esc(t('passwordHint'))}</p>
+            <div class="form-error" id="pw-error"></div>
+            <button class="btn btn-primary" type="submit">${esc(t('saveChanges'))}</button>
+          </form>
+        </div>
+
+        <div class="settings-section">
+          <h3>${esc(t('usernameSection'))}</h3>
+          <div class="field-row">
+            <input id="settings-username" maxlength="32" autocapitalize="none" spellcheck="false" value="${esc(state.user.username)}">
+            <button class="btn btn-primary" id="save-username">${esc(t('saveChanges'))}</button>
+          </div>
+          <div class="form-error" id="username-error"></div>
+        </div>
+
+        <div class="settings-section">
+          <h3>${esc(t('emailSection'))}</h3>
+          <div class="field-row">
+            <input id="settings-email" type="email" maxlength="255" autocapitalize="none" spellcheck="false" value="${esc(state.user.email)}">
+            <button class="btn btn-primary" id="save-email">${esc(t('saveChanges'))}</button>
+          </div>
+          <div class="form-error" id="email-error"></div>
+        </div>
+
+        <div class="modal-actions">
+          <button class="btn btn-ghost" data-close>${esc(t('close'))}</button>
+        </div>
+      </div>`);
+    ov.querySelector('[data-close]').onclick = closeModal;
+    bindPwToggles(ov);
+
+    ov.querySelector('#password-form').onsubmit = async e => {
+      e.preventDefault();
+      const errEl = ov.querySelector('#pw-error');
+      errEl.textContent = '';
+      const cur = ov.querySelector('#pw-current').value;
+      const nw = ov.querySelector('#pw-new').value;
+      const cf = ov.querySelector('#pw-confirm').value;
+      if (!cur || !nw || !cf) { errEl.textContent = t('errors.invalidInput'); return; }
+      if (nw.length < 8) { errEl.textContent = t('passwordHint'); return; }
+      if (nw !== cf) { errEl.textContent = t('passwordMismatch'); return; }
+      try {
+        await api('/api/me/password', { method: 'PATCH', json: { current_password: cur, new_password: nw } });
+        closeModal();
+        toast(t('passwordChanged'), 'success');
+      } catch (err) { errEl.textContent = err.message; }
+    };
+
+    ov.querySelector('#save-username').onclick = async () => {
+      const errEl = ov.querySelector('#username-error');
+      errEl.textContent = '';
+      const username = ov.querySelector('#settings-username').value.trim();
+      if (!username) { errEl.textContent = t('errors.invalidInput'); return; }
+      try {
+        const data = await api('/api/me/username', { method: 'PATCH', json: { username } });
+        state.user = data.user;
+        render();
+        closeModal();
+        toast(t('usernameUpdated'), 'success');
+      } catch (err) { errEl.textContent = err.message; }
+    };
+
+    ov.querySelector('#save-email').onclick = async () => {
+      const errEl = ov.querySelector('#email-error');
+      errEl.textContent = '';
+      const email = ov.querySelector('#settings-email').value.trim();
+      if (!email || !/.+@.+/.test(email)) { errEl.textContent = t('errors.invalidInput'); return; }
+      try {
+        const data = await api('/api/me/email', { method: 'PATCH', json: { email } });
+        state.user = data.user;
+        render();
+        closeModal();
+        toast(t('emailUpdated'), 'success');
+      } catch (err) { errEl.textContent = err.message; }
+    };
+  }
+
+  function openForgotModal() {
+    const ov = openModal(`
+      <div class="modal">
+        <h2>${esc(t('forgotTitle'))}</h2>
+        <div id="forgot-step-email">
+          <p class="auth-sub">${esc(t('forgotSub'))}</p>
+          <div class="field">
+            <label>${esc(t('email'))}</label>
+            <input id="forgot-email" type="email" placeholder="${esc(t('forgotEmailPlaceholder'))}" maxlength="255">
+          </div>
+          <div class="form-error" id="forgot-error"></div>
+          <div class="modal-actions">
+            <button class="btn btn-ghost" data-close>${esc(t('cancelText'))}</button>
+            <button class="btn btn-primary" id="forgot-submit">${esc(t('sendResetLink'))}</button>
+          </div>
+        </div>
+        <div id="forgot-step-reset" style="display:none">
+          <h3 class="reset-title">${esc(t('resetPasswordTitle'))}</h3>
+          <p class="auth-sub">${esc(t('resetPasswordSub'))}</p>
+          <div class="notice">${esc(t('recoveryNotImplemented'))} ${esc(t('resetPlaceholderNote'))}</div>
+          ${pwField('resetnew', t('newPassword'), 'new-password')}
+          ${pwField('resetconfirm', t('confirmPassword'), 'new-password')}
+          <div class="modal-actions">
+            <button class="btn btn-primary btn-block" type="button" disabled>${esc(t('saveChanges'))}</button>
+          </div>
+        </div>
+      </div>`);
+    ov.querySelector('[data-close]').onclick = closeModal;
+    bindPwToggles(ov);
+    ov.querySelector('#forgot-submit').onclick = async () => {
+      const errEl = ov.querySelector('#forgot-error');
+      errEl.textContent = '';
+      const email = ov.querySelector('#forgot-email').value.trim();
+      if (!email) { errEl.textContent = t('errors.invalidInput'); return; }
+      try {
+        await api('/api/auth/forgot-password', { method: 'POST', json: { email } });
+        errEl.style.display = 'none';
+        ov.querySelector('#forgot-step-email').style.display = 'none';
+        ov.querySelector('#forgot-step-reset').style.display = 'block';
+      } catch (err) {
+        if (err.status === 501) {
+          errEl.style.display = 'none';
+          ov.querySelector('#forgot-step-email').style.display = 'none';
+          ov.querySelector('#forgot-step-reset').style.display = 'block';
+        } else {
+          errEl.textContent = err.message;
+        }
+      }
     };
   }
 

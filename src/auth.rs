@@ -100,14 +100,14 @@ async fn issue_session(pool: &sqlx::SqlitePool, user_id: i64, ttl_hours: i64) ->
     Ok((token, csrf))
 }
 
-fn valid_username(u: &str) -> bool {
+pub(crate) fn valid_username(u: &str) -> bool {
     (3..=32).contains(&u.len())
         && u
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
 }
 
-fn valid_email(e: &str) -> bool {
+pub(crate) fn valid_email(e: &str) -> bool {
     e.len() <= 255 && e.contains('@') && !e.starts_with('@') && !e.ends_with('@')
 }
 
@@ -257,6 +257,18 @@ pub async fn me(
 ) -> ApiResult<Response> {
     let session = require_auth(&state, &headers).await?;
     Ok(Json(json!({ "user": session.user })).into_response())
+}
+
+#[derive(Deserialize)]
+#[allow(dead_code)]
+pub struct ForgotBody {
+    email: String,
+}
+
+/// Placeholder endpoint for password recovery. Email transmission is not
+/// implemented yet, so this always responds 501 with a clear message.
+pub async fn forgot_password(Json(_body): Json<ForgotBody>) -> ApiResult<Response> {
+    Err(ApiError::not_implemented("password recovery is not implemented yet"))
 }
 
 // Re-export for route wiring

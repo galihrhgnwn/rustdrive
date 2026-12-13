@@ -480,3 +480,165 @@ async fn folder_move_cycle_rejected() {
         .unwrap();
     assert_eq!(r.status(), 400);
 }
+
+#[tokio::test]
+async fn account_update_flow() {
+    let srv = spawn().await;
+    let c = Client::new();
+
+    let (status, cookies) = register(&c, &srv.base, "ava").await;
+    assert_eq!(status, 200);
+    let csrf = cookies.get("csrf").cloned().expect("csrf cookie");
+    let cookie = cookie_header(&cookies);
+
+    // Change username.
+    let r = c
+        .patch(format!("{}/api/me/username", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .json(&json!({"username": "ava2"}))
+        .send().await.unwrap();
+    assert_eq!(r.status(), 200);
+    let v: Value = r.json().await.unwrap();
+    assert_eq!(v["user"]["username"], "ava2");
+
+    // Invalid username.
+    let r = c
+        .patch(format!("{}/api/me/username", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .json(&json!({"username": "ab"}))
+        .send().await.unwrap();
+    assert_eq!(r.status(), 400);
+
+    // Second account to test conflicts.
+    let (status, other) = register(&c, &srv.base, "zoe").await;
+    assert_eq!(status, 200);
+    let other_cookie = cookie_header(&other);
+    let other_csrf = other.get("csrf").cloned().expect("csrf cookie");
+
+    // Duplicate username conflict.
+    let r = c
+        .patch(format!("{}/api/me/username", srv.base))
+        .header("Cookie", &other_cookie)
+        .header("X-CSRF-Token", &other_csrf)
+        .json(&json!({"username": "ava2"}))
+        .send().await.unwrap();
+    assert_eq!(r.status(), 409);
+
+    // Change email.
+    let r = c
+        .patch(format!("{}/api/me/email", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .json(&json!({"email": "ava2@example.com"}))
+        .send().await.unwrap();
+    assert_eq!(r.status(), 200);
+
+    // Duplicate email conflict.
+    let r = c
+        .patch(format!("{}/api/me/email", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .json(&json!({"email": "zoe@example.com"}))
+        .send().await.unwrap();
+    assert_eq!(r.status(), 409);
+
+    // Wrong current password.
+    let r = c
+        .patch(format!("{}/api/me/password", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .json(&json!({"current_password": "nope", "new_password": "newsecret123"}))
+        .send().await.unwrap();
+    assert_eq!(r.status(), 400);
+
+    // Short new password.
+    let r = c
+        .patch(format!("{}/api/me/password", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .json(&json!({"current_password": "secret123", "new_password": "short"}))
+        .send().await.unwrap();
+    assert_eq!(r.status(), 400);
+
+    // Valid password change.
+    let r = c
+        .patch(format!("{}/api/me/password", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .json(&json!({"current_password": "secret123", "new_password": "newsecret123"}))
+        .send().await.unwrap();
+    assert_eq!(r.status(), 204);
+
+    // Old password is rejected, new password works.
+    let (status, _) = login(&c, &srv.base, "ava2", "secret123").await;
+    assert_eq!(status, 401);
+    let (status, _) = login(&c, &srv.base, "ava2", "newsecret123").await;
+    assert_eq!(status, 200);
+}
+
+#[tokio::test]
+async fn avatar_upload_flow() {
+    let srv = spawn().await;
+    let c = Client::new();
+
+    let (status, cookies) = register(&c, &srv.base, "picasso").await;
+    assert_eq!(status, 200);
+    let csrf = cookies.get("csrf").cloned().expect("csrf cookie");
+    let cookie = cookie_header(&cookies);
+
+    // Non-image content must be rejected even with an .webp filename.
+    let form = reqwest::multipart::Form::new().part(
+        "file",
+        reqwest::multipart::Part::bytes(b"this is not an image".to_vec())
+            .file_name("evil.webp")
+            .mime_str("image/webp")
+            .unwrap(),
+    );
+    let r = c
+        .post(format!("{}/api/me/avatar", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .multipart(form)
+        .send().await.unwrap();
+    assert_eq!(r.status(), 400);
+
+    // Minimal WebP with a valid RIFF/WEBP container.
+    let mut webp = b"RIFF".to_vec();
+    webp.extend_from_slice(&20u32.to_le_bytes());
+    webp.extend_from_slice(b"WEBP");
+    webp.extend_from_slice(b"VP8L");
+    webp.extend_from_slice(&10u32.to_le_bytes());
+    webp.extend_from_slice(&[0x2f, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+
+    let form = reqwest::multipart::Form::new().part(
+        "file",
+        reqwest::multipart::Part::bytes(webp.clone())
+            .file_name("avatar.webp")
+            .mime_str("image/webp")
+            .unwrap(),
+    );
+    let r = c
+        .post(format!("{}/api/me/avatar", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .multipart(form)
+        .send().await.unwrap();
+    assert_eq!(r.status(), 200);
+    let v: Value = r.json().await.unwrap();
+    assert!(v["user"]["avatar_url"].is_string());
+
+    // The stored avatar is served back as-is.
+    let r = c
+        .get(format!("{}/api/me/avatar", srv.base))
+        .header("Cookie", &cookie)
+        .send().await.unwrap();
+    assert_eq!(r.status(), 200);
+    assert_eq!(r.headers().get("content-type").unwrap(), "image/webp");
+    assert_eq!(r.bytes().await.unwrap().as_ref(), webp.as_slice());
+
+    // Unauthenticated access is rejected.
+    let r = c.get(format!("{}/api/me/avatar", srv.base)).send().await.unwrap();
+    assert_eq!(r.status(), 401);
+}

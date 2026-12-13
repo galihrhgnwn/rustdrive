@@ -57,5 +57,9 @@ pub async fn init_pool(data_dir: &Path) -> anyhow::Result<SqlitePool> {
     for stmt in SCHEMA {
         sqlx::query(stmt).execute(&pool).await?;
     }
+    // Migration for databases created before avatar support.
+    let _ = sqlx::query("ALTER TABLE users ADD COLUMN avatar TEXT")
+        .execute(&pool)
+        .await;
     Ok(pool)
 }
