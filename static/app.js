@@ -31,6 +31,7 @@
       renamed: 'Renamed', moved: 'Moved', deleted: 'Deleted', copied: 'Copied',
       confirmText: 'Confirm', cancelText: 'Cancel',
       theme: 'Theme', lang: 'Language',
+      editProfile: 'Edit profile', accountSettings: 'Account settings', notAvailable: 'This feature is not available yet.',
       noFolder: 'This folder is empty.',
       uploadFailed: 'Upload failed',
     },
@@ -62,6 +63,7 @@
       renamed: 'Nama diubah', moved: 'Dipindahkan', deleted: 'Dihapus', copied: 'Disalin',
       confirmText: 'Konfirmasi', cancelText: 'Batal',
       theme: 'Tema', lang: 'Bahasa',
+      editProfile: 'Ubah profil', accountSettings: 'Pengaturan akun', notAvailable: 'Fitur ini belum tersedia.',
       noFolder: 'Folder ini kosong.',
       uploadFailed: 'Unggah gagal',
     }
@@ -89,6 +91,37 @@
 
   function esc(s) {
     return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  /* ---------- icons (lucide path data) ---------- */
+  const ICON_PATHS = {
+    folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+    folderOpen: '<path d="m6 14 1.45-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.55 6a2 2 0 0 1-1.94 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.93a2 2 0 0 1 1.66.9l.82 1.2a2 2 0 0 0 1.66.9H18a2 2 0 0 1 2 2v2"/>',
+    file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
+    fileText: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+    image: '<rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>',
+    video: '<path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect width="18" height="18" x="3" y="3" rx="2"/>',
+    music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+    archive: '<rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>',
+    table: '<path d="M12 3v18"/><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/>',
+    presentation: '<path d="M2 3h20"/><path d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3"/><path d="m7 21 5-5 5 5"/>',
+    search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>',
+    download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>',
+    upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/>',
+    pencil: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>',
+    copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+    link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+    trash: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>',
+    plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+    moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+    monitor: '<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>',
+    more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+    settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+    logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/>'
+  };
+  function svg(name) {
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON_PATHS[name] || ICON_PATHS.file}</svg>`;
   }
 
   function getCookie(name) {
@@ -119,7 +152,7 @@
   }
 
   function themeLabel() {
-    return theme === 'system' ? '🌓' : theme === 'dark' ? '🌙' : '☀️';
+    return svg(theme === 'system' ? 'monitor' : theme === 'dark' ? 'moon' : 'sun');
   }
 
   /* ============ API ============ */
@@ -165,12 +198,12 @@
   }
 
   function fileIcon(name, mime) {
-    if (mime && mime.startsWith('image/')) return '🖼️';
-    if (mime && mime.startsWith('video/')) return '🎬';
-    if (mime && mime.startsWith('audio/')) return '🎵';
+    if (mime && mime.startsWith('image/')) return svg('image');
+    if (mime && mime.startsWith('video/')) return svg('video');
+    if (mime && mime.startsWith('audio/')) return svg('music');
     const ext = (name.split('.').pop() || '').toLowerCase();
-    const map = { pdf: '📄', zip: '📦', rar: '📦', '7z': '📦', tar: '📦', gz: '📦', doc: '📝', docx: '📝', txt: '📄', md: '📄', xls: '📊', xlsx: '📊', ppt: '📽️', pptx: '📽️', mp3: '🎵', wav: '🎵', mp4: '🎬', avi: '🎬', jpg: '🖼️', jpeg: '🖼️', png: '🖼️', gif: '🖼️', webp: '🖼️', svg: '🖼️' };
-    return map[ext] || '📄';
+    const map = { pdf: 'fileText', zip: 'archive', rar: 'archive', '7z': 'archive', tar: 'archive', gz: 'archive', doc: 'fileText', docx: 'fileText', txt: 'fileText', md: 'fileText', xls: 'table', xlsx: 'table', ppt: 'presentation', pptx: 'presentation', mp3: 'music', wav: 'music', mp4: 'video', avi: 'video', jpg: 'image', jpeg: 'image', png: 'image', gif: 'image', webp: 'image', svg: 'image' };
+    return svg(map[ext] || 'file');
   }
 
   function toast(msg, kind = 'info') {
@@ -260,7 +293,7 @@
     app.innerHTML = `
       <div class="auth-wrap">
         <div class="auth-card">
-          <div class="brand"><span class="logo">◆</span> ${esc(t('appName'))}</div>
+          <div class="brand"><span class="logo"><img src="/static/logo.svg" alt="" width="28" height="28" onerror="this.style.display='none'"></span><span class="brand-name">${esc(t('appName'))}</span></div>
           <h1 id="auth-title">${esc(t('signIn'))}</h1>
           <p class="auth-sub" id="auth-sub">${esc(t('authSubIn'))}</p>
           <form id="auth-form">
@@ -377,7 +410,7 @@
     const quotaLeft = Math.max(0, state.quota.total - state.quota.used);
     app.innerHTML = `
       <div class="topbar">
-        <div class="brand"><span class="logo">◆</span> ${esc(t('appName'))}</div>
+        <div class="brand"><span class="logo"><img src="/static/logo.svg" alt="" width="28" height="28" onerror="this.style.display='none'"></span><span class="brand-name">${esc(t('appName'))}</span></div>
         <div class="search">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
           <input id="search-input" placeholder="${esc(t('searchPlaceholder'))}" value="${state.search ? esc(state.search) : ''}">
@@ -385,17 +418,25 @@
         <div class="top-actions">
           <button class="icon-btn" id="theme-btn" title="${esc(t('theme'))}">${themeLabel()}</button>
           <button class="icon-btn" id="lang-btn" title="${esc(t('lang'))}">${lang === 'en' ? 'EN' : 'ID'}</button>
-          <div class="user-chip"><span class="avatar">${esc(state.user.username.slice(0, 1).toUpperCase())}</span><span class="name">${esc(state.user.username)}</span></div>
-          <button class="btn btn-ghost" id="logout-btn" style="padding:8px 14px">${esc(t('logout'))}</button>
+          <div class="profile-wrap" id="profile-wrap">
+            <button class="avatar-btn" id="profile-btn" title="${esc(state.user.username)}" aria-haspopup="true" aria-expanded="false">
+              <span class="avatar">${esc(state.user.username.slice(0, 1).toUpperCase())}</span>
+            </button>
+            <div class="profile-menu" id="profile-menu" role="menu">
+              <button role="menuitem" data-prof="profile">${svg('pencil')} ${esc(t('editProfile'))}</button>
+              <button role="menuitem" data-prof="settings">${svg('settings')} ${esc(t('accountSettings'))}</button>
+              <button role="menuitem" class="danger" data-prof="logout">${svg('logout')} ${esc(t('logout'))}</button>
+            </div>
+          </div>
         </div>
       </div>
       <div class="layout">
         <aside class="sidebar">
-          <button class="btn btn-primary" id="new-folder-btn">➕ ${esc(t('newFolder'))}</button>
-          <button class="btn btn-ghost" id="upload-btn">⬆️ ${esc(t('upload'))}</button>
+          <button class="btn btn-primary" id="new-folder-btn">${svg('plus')} ${esc(t('newFolder'))}</button>
+          <button class="btn btn-ghost" id="upload-btn">${svg('upload')} ${esc(t('upload'))}</button>
           <div style="height:8px"></div>
-          <div class="nav-item ${state.view === 'files' ? 'active' : ''}" data-nav="files">📁 ${esc(t('myFiles'))}</div>
-          <div class="nav-item ${state.view === 'shares' ? 'active' : ''}" data-nav="shares">🔗 ${esc(t('shares'))}</div>
+          <div class="nav-item ${state.view === 'files' ? 'active' : ''}" data-nav="files">${svg('folder')} ${esc(t('myFiles'))}</div>
+          <div class="nav-item ${state.view === 'shares' ? 'active' : ''}" data-nav="shares">${svg('link')} ${esc(t('shares'))}</div>
           <div class="quota">
             <div style="font-size:13px;font-weight:600">${esc(t('quotaLabel'))}</div>
             <div class="quota-bar"><div class="quota-fill" style="width:${quotaPct}%"></div></div>
@@ -405,17 +446,45 @@
         <main class="main" id="main">
           ${state.view === 'shares' ? renderSharesView() : renderFilesView()}
         </main>
+      </div>
+      <div class="mobile-actions">
+        <button class="btn btn-primary" id="mobile-new-folder-btn">${svg('plus')} ${esc(t('newFolder'))}</button>
+        <button class="btn btn-ghost" id="mobile-upload-btn">${svg('upload')} ${esc(t('upload'))}</button>
       </div>`;
 
     $('#theme-btn').onclick = cycleTheme;
     $('#lang-btn').onclick = cycleLang;
-    $('#logout-btn').onclick = async () => {
-      try { await api('/api/auth/logout', { method: 'POST' }); } catch (_) {}
-      state.user = null;
-      render();
+    $('#profile-btn').onclick = e => {
+      e.stopPropagation();
+      const menu = $('#profile-menu');
+      const btn = $('#profile-btn');
+      if (!menu.classList.contains('open')) {
+        openDropdown(menu, btn);
+        btn.setAttribute('aria-expanded', 'true');
+      } else {
+        closeAllMenus(null);
+        btn.setAttribute('aria-expanded', 'false');
+      }
+    };
+    $('#profile-menu').onclick = async e => {
+      const item = e.target.closest('[data-prof]');
+      if (!item) return;
+      e.stopPropagation();
+      const act = item.dataset.prof;
+      closeAllMenus(null);
+      $('#profile-btn').setAttribute('aria-expanded', 'false');
+      if (act === 'logout') {
+        try { await api('/api/auth/logout', { method: 'POST' }); } catch (_) {}
+        state.user = null;
+        render();
+      } else {
+        toast(t('notAvailable'), 'info');
+      }
     };
     $('#new-folder-btn').onclick = onNewFolder;
     $('#upload-btn').onclick = () => $('#file-input').click();
+    $('#mobile-new-folder-btn').onclick = onNewFolder;
+    $('#mobile-upload-btn').onclick = () => $('#file-input').click();
     $('#file-input').onchange = e => {
       const files = Array.from(e.target.files || []);
       e.target.value = '';
@@ -474,7 +543,7 @@
       return `
         <div class="crumbs">${crumbsHtml}</div>
         <div class="panel"><div class="empty">
-          <div class="big">🗂️</div>
+          <div class="big">${svg('folderOpen')}</div>
           <h3>${esc(t('empty'))}</h3>
           <p>${esc(t('emptyHint'))}</p>
         </div></div>`;
@@ -482,7 +551,7 @@
 
     const rows = state.items.map(node => {
       const isFolder = node.kind === 'folder';
-      const icon = isFolder ? '📁' : fileIcon(node.name, node.mime_type);
+      const icon = isFolder ? svg('folder') : fileIcon(node.name, node.mime_type);
       return `
         <div class="file-row" data-id="${node.id}" data-kind="${node.kind}">
           <div class="file-main">
@@ -492,14 +561,14 @@
           <div class="file-size">${isFolder ? '—' : esc(formatBytes(node.size_bytes))}</div>
           <div class="file-date">${esc(formatDate(node.updated_at))}</div>
           <div class="file-actions">
-            <button class="icon-btn row-menu-btn" data-menu="${node.id}" title="${esc(t('actions'))}">⋯</button>
+            <button class="icon-btn row-menu-btn" data-menu="${node.id}" title="${esc(t('actions'))}">${svg('more')}</button>
             <div class="row-menu" data-menu-panel="${node.id}">
-              ${isFolder ? '' : `<button data-action="download" data-id="${node.id}">⬇️ ${esc(t('download'))}</button>`}
-              <button data-action="rename" data-id="${node.id}">✏️ ${esc(t('rename'))}</button>
-              <button data-action="move" data-id="${node.id}">📂 ${esc(t('move'))}</button>
-              <button data-action="copy" data-id="${node.id}">📋 ${esc(t('copy'))}</button>
-              ${isFolder ? '' : `<button data-action="share" data-id="${node.id}">🔗 ${esc(t('share'))}</button>`}
-              <button class="danger" data-action="delete" data-id="${node.id}">🗑️ ${esc(t('delete'))}</button>
+              ${isFolder ? '' : `<button data-action="download" data-id="${node.id}">${svg('download')} ${esc(t('download'))}</button>`}
+              <button data-action="rename" data-id="${node.id}">${svg('pencil')} ${esc(t('rename'))}</button>
+              <button data-action="move" data-id="${node.id}">${svg('folderOpen')} ${esc(t('move'))}</button>
+              <button data-action="copy" data-id="${node.id}">${svg('copy')} ${esc(t('copy'))}</button>
+              ${isFolder ? '' : `<button data-action="share" data-id="${node.id}">${svg('link')} ${esc(t('share'))}</button>`}
+              <button class="danger" data-action="delete" data-id="${node.id}">${svg('trash')} ${esc(t('delete'))}</button>
             </div>
           </div>
         </div>`;
@@ -511,7 +580,7 @@
         <div class="table-head">
           <div>${esc(t('name'))}</div>
           <div class="col-size">${esc(t('size'))}</div>
-          <div>${esc(t('modified'))}</div>
+          <div class="col-date">${esc(t('modified'))}</div>
           <div></div>
         </div>
         ${rows}
@@ -520,36 +589,36 @@
 
   function renderSearchResults() {
     if (!state.items.length) {
-      return `<div class="panel"><div class="empty"><div class="big">🔍</div><h3>${esc(t('searchEmpty'))}</h3></div></div>`;
+      return `<div class="panel"><div class="empty"><div class="big">${svg('search')}</div><h3>${esc(t('searchEmpty'))}</h3></div></div>`;
     }
     const rows = state.items.map(node => {
-      const icon = node.kind === 'folder' ? '📁' : fileIcon(node.name, node.mime_type);
+      const icon = node.kind === 'folder' ? svg('folder') : fileIcon(node.name, node.mime_type);
       return `
         <div class="file-row" data-id="${node.id}" data-kind="${node.kind}">
           <div class="file-main"><span class="file-icon">${icon}</span><span class="file-name">${esc(node.name)}</span></div>
           <div class="file-size">${node.kind === 'folder' ? '—' : esc(formatBytes(node.size_bytes))}</div>
           <div class="file-date">${esc(formatDate(node.updated_at))}</div>
           <div class="file-actions">
-            <button class="icon-btn row-menu-btn" data-menu="${node.id}">⋯</button>
+            <button class="icon-btn row-menu-btn" data-menu="${node.id}">${svg('more')}</button>
             <div class="row-menu" data-menu-panel="${node.id}">
-              ${node.kind === 'folder' ? '' : `<button data-action="download" data-id="${node.id}">⬇️ ${esc(t('download'))}</button>`}
-              <button data-action="copy" data-id="${node.id}">📋 ${esc(t('copy'))}</button>
-              ${node.kind === 'folder' ? '' : `<button data-action="share" data-id="${node.id}">🔗 ${esc(t('share'))}</button>`}
-              <button class="danger" data-action="delete" data-id="${node.id}">🗑️ ${esc(t('delete'))}</button>
+              ${node.kind === 'folder' ? '' : `<button data-action="download" data-id="${node.id}">${svg('download')} ${esc(t('download'))}</button>`}
+              <button data-action="copy" data-id="${node.id}">${svg('copy')} ${esc(t('copy'))}</button>
+              ${node.kind === 'folder' ? '' : `<button data-action="share" data-id="${node.id}">${svg('link')} ${esc(t('share'))}</button>`}
+              <button class="danger" data-action="delete" data-id="${node.id}">${svg('trash')} ${esc(t('delete'))}</button>
             </div>
           </div>
         </div>`;
     }).join('');
     return `
       <div class="panel">
-        <div class="table-head"><div>${esc(t('name'))}</div><div class="col-size">${esc(t('size'))}</div><div>${esc(t('modified'))}</div><div></div></div>
+        <div class="table-head"><div>${esc(t('name'))}</div><div class="col-size">${esc(t('size'))}</div><div class="col-date">${esc(t('modified'))}</div><div></div></div>
         ${rows}
       </div>`;
   }
 
   function renderSharesView() {
     if (!state.shares.length) {
-      return `<div class="panel"><div class="empty"><div class="big">🔗</div><h3>${esc(t('noShares'))}</h3><p>${esc(t('noSharesHint'))}</p></div></div>`;
+      return `<div class="panel"><div class="empty"><div class="big">${svg('link')}</div><h3>${esc(t('noShares'))}</h3><p>${esc(t('noSharesHint'))}</p></div></div>`;
     }
     const rows = state.shares.map(sh => {
       const left = sh.max_downloads == null ? '∞' : Math.max(0, sh.max_downloads - sh.download_count);
@@ -567,20 +636,66 @@
     }).join('');
     return `
       <div class="panel">
-        <div class="table-head" style="grid-template-columns:minmax(0,1fr) 180px 160px 170px">
+        <div class="table-head shares-head">
           <div>${esc(t('name'))}</div><div>${esc(t('share'))}</div><div>${esc(t('actions'))}</div><div></div>
         </div>
         ${rows}
       </div>`;
   }
 
-  function wireRows() {
-    // close any open menus when clicking elsewhere
-    document.addEventListener('click', e => {
-      if (!e.target.closest('.row-menu-btn') && !e.target.closest('.row-menu')) {
-        document.querySelectorAll('.row-menu.open').forEach(m => m.classList.remove('open'));
-      }
+  let menusBound = false;
+
+  function closeAllMenus(except) {
+    document.querySelectorAll('.row-menu.open, .profile-menu.open').forEach(m => {
+      if (m !== except) m.classList.remove('open');
     });
+    const pb = document.querySelector('#profile-btn');
+    if (pb) pb.setAttribute('aria-expanded', 'false');
+  }
+
+  function openDropdown(menu, anchor) {
+    closeAllMenus(menu);
+    menu.classList.add('open');
+    const r = anchor.getBoundingClientRect();
+    const margin = 8;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    // Fit the menu inside the viewport; let it scroll if it is taller than the viewport.
+    menu.style.maxHeight = Math.max(120, vh - margin * 2) + 'px';
+    const mh = menu.offsetHeight;
+    const mw = menu.offsetWidth;
+    // Horizontal: align the right edge of the menu with the anchor's right edge,
+    // but never push it outside the viewport.
+    let left = Math.max(margin, Math.min(r.right - mw, vw - mw - margin));
+    // Vertical: open below the anchor when it fits, otherwise flip up.
+    let top = r.bottom + 6;
+    const roomBelow = vh - margin - top;
+    const roomAbove = r.top - margin - 6;
+    if (roomBelow < mh && roomAbove >= Math.min(mh, roomBelow + 60)) {
+      top = Math.max(margin, r.top - mh - 6);
+    } else {
+      top = Math.min(Math.max(margin, top), vh - margin - Math.min(mh, vh - margin * 2));
+    }
+    menu.style.left = left + 'px';
+    menu.style.top = top + 'px';
+    menu.style.visibility = '';
+  }
+
+  function wireRows() {
+    if (!menusBound) {
+      menusBound = true;
+      document.addEventListener('click', e => {
+        if (!e.target.closest('.row-menu-btn') && !e.target.closest('.row-menu') &&
+            !e.target.closest('#profile-btn') && !e.target.closest('.profile-menu')) {
+          closeAllMenus(null);
+        }
+      });
+      window.addEventListener('scroll', () => closeAllMenus(null), { passive: true });
+      window.addEventListener('keydown', e => {
+        if (e.key === 'Escape') closeAllMenus(null);
+      });
+      window.addEventListener('resize', () => closeAllMenus(null));
+    }
 
     $('#main').onclick = async e => {
       const menuBtn = e.target.closest('.row-menu-btn');
@@ -588,9 +703,9 @@
         e.stopPropagation();
         const id = menuBtn.dataset.menu;
         const panel = document.querySelector(`[data-menu-panel="${id}"]`);
-        const wasOpen = panel && panel.classList.contains('open');
-        document.querySelectorAll('.row-menu.open').forEach(m => m.classList.remove('open'));
-        if (panel && !wasOpen) panel.classList.add('open');
+        if (!panel) return;
+        if (!panel.classList.contains('open')) openDropdown(panel, menuBtn);
+        else closeAllMenus(null);
         return;
       }
 
@@ -733,7 +848,7 @@
     openModal(`
       <div class="modal">
         <h2>${esc(t('moveTitle'))}</h2>
-        <div class="field"><select id="move-select" style="width:100%;padding:11px 14px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);outline:none">${options}</select></div>
+        <div class="field"><select id="move-select" style="width:100%;padding:10px 12px;box-shadow:var(--border-s);border-radius:var(--radius);background:var(--surface);outline:none;font-size:14px;color:var(--text)">${options}</select></div>
         <div class="modal-actions">
           <button class="btn btn-ghost" data-close>${esc(t('cancelText'))}</button>
           <button class="btn btn-primary" data-ok>${esc(t('confirmText'))}</button>
