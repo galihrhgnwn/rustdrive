@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RustDrive Admin</title>
+<link rel="icon" type="image/svg+xml" href="/static/logo.svg">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/admin.css?v=19">
+</head>
+<body>
+
+<!-- Initial administrator setup (one-time). -->
+<div id="setup-root" hidden></div>
+
+<!-- Admin application shell. -->
+<div id="admin-app" hidden>
+  <aside id="sidebar">
+    <div class="side-brand">
+      <img src="/static/logo.svg" alt="" class="brand-logo">
+      <span class="brand-name" id="brand-name">RustDrive</span>
+      <span class="brand-badge">Admin</span>
+    </div>
+    <nav class="side-nav" id="side-nav"></nav>
+    <div class="side-footer">
+      <button class="side-link back-link" id="back-to-app">
+        <img class="icn" src="https://unpkg.com/lucide-static@1.44.0/icons/arrow-left.svg" alt="">
+        <span>Back to File Manager</span>
+      </button>
+    </div>
+  </aside>
+
+  <div id="main-wrap">
+    <header id="topbar">
+      <div class="crumb" id="crumb"></div>
+      <div class="top-actions">
+        <div class="notif-wrap">
+          <button class="icon-btn" id="notif-btn" aria-label="Notifications">
+            <img class="icn" src="https://unpkg.com/lucide-static@1.44.0/icons/bell.svg" alt="">
+            <span class="dot" id="notif-dot" hidden></span>
+          </button>
+          <div class="notif-panel" id="notif-panel" hidden></div>
+        </div>
+        <div class="profile-wrap">
+          <button class="profile-btn" id="profile-btn">
+            <span class="avatar" id="admin-avatar"></span>
+            <span class="profile-name" id="admin-name"></span>
+            <img class="icn chev" src="https://unpkg.com/lucide-static@1.44.0/icons/chevron-down.svg" alt="">
+          </button>
+          <div class="profile-menu" id="profile-menu" hidden>
+            <div class="menu-head">
+              <span class="avatar lg" id="admin-avatar-lg"></span>
+              <div>
+                <div class="mu-name" id="admin-name-lg"></div>
+                <div class="mu-role" id="admin-role"></div>
+              </div>
+            </div>
+            <button class="menu-item danger" id="logout-btn">
+              <img class="icn" src="https://unpkg.com/lucide-static@1.44.0/icons/log-out.svg" alt="">
+              <span>Log out</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+    <main id="main"></main>
+  </div>
+</div>
+
+<div id="modal-root"></div>
+<div id="toast-root"></div>
+
+<script src="/static/admin.js?v=19"></script>
+</body>
+</html>
