@@ -22,6 +22,7 @@ pub mod ratelimit;
 pub mod security;
 pub mod share;
 pub mod state;
+pub mod admin;
 
 async fn app_page(State(state): State<AppState>) -> Response {
     match tokio::fs::read_to_string(state.config.assets_dir.join("index.html")).await {
@@ -42,6 +43,21 @@ async fn app_page(State(state): State<AppState>) -> Response {
     }
 }
 
+async fn admin_page(State(state): State<AppState>) -> Response {
+    match tokio::fs::read_to_string(state.config.assets_dir.join("admin.html")).await {
+        Ok(html) => {
+            let mut resp = Response::new(axum::body::Body::from(html));
+            resp.headers_mut().insert(
+                header::CONTENT_TYPE,
+                header::HeaderValue::from_static("text/html; charset=utf-8"),
+            );
+            resp.headers_mut().insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
+            resp
+        }
+        Err(_) => app_page(State(state)).await,
+    }
+}
+
 async fn api_404() -> Response {
     (
         StatusCode::NOT_FOUND,
@@ -54,8 +70,10 @@ async fn api_404() -> Response {
 /// files from `assets_dir` (defaults to ./static).
 pub fn build_app(state: AppState) -> Router {
     let assets = state.config.assets_dir.clone();
-    // Allow the configured max upload size plus multipart overhead.
-    let max_body: usize = state.config.max_upload_bytes.saturating_add(1024 * 1024) as usize;
+    // Hard ceiling for the HTTP body. The real per-upload cap is enforced by
+    // the upload handler against the current admin setting, so changing the
+    // setting takes effect without a restart.
+    let max_body: usize = 4 * 1024 * 1024 * 1024usize;
     Router::new()
         .route("/", get(|| async { axum::response::Redirect::permanent("/app") }))
         .route("/app", get(app_page))
@@ -69,6 +87,9 @@ pub fn build_app(state: AppState) -> Router {
         .route("/api/me/password", patch(account::change_password))
         .route("/api/me/username", patch(account::change_username))
         .route("/api/me/email", patch(account::change_email))
+        .route("/api/me/2fa/secret", get(account::twofa_secret))
+        .route("/api/me/2fa/enable", post(account::twofa_enable))
+        .route("/api/me/2fa/disable", post(account::twofa_disable))
         .route("/api/auth/forgot-password", post(auth::forgot_password))
         .route("/api/files", post(files::upload))
         .route("/api/files/create", post(files::create_file))
@@ -96,8 +117,19 @@ pub fn build_app(state: AppState) -> Router {
         .route("/s/{token}", get(share::page))
         .route("/s/{token}/info", get(share::info))
         .route("/s/{token}/download", get(share::download).post(share::download_protected))
+        .route("/admin", get(admin_page))
+        .route("/admin/{*path}", get(admin_page))
+        .nest("/api/admin", admin::router())
         .fallback(get(api_404))
         .layer(DefaultBodyLimit::max(max_body))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            admin::maintenance_layer,
+        ))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            admin::must_change_password_layer,
+        ))
         .with_state(state)
 }
 

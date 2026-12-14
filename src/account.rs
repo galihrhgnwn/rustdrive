@@ -117,31 +117,43 @@ pub async fn change_password(
     let session = require_auth(&state, &headers).await?;
     check_csrf(&headers, &session)?;
 
-    if !(8..=128).contains(&body.new_password.len()) {
-        return Err(ApiError::bad_request("new password must be 8-128 characters"));
+    let min_len = crate::admin::settings::get_i64(
+        &state.pool,
+        crate::admin::settings::KEY_PASSWORD_MIN_LENGTH,
+        8,
+    )
+    .await as usize;
+    if body.new_password.len() < min_len || body.new_password.len() > 128 {
+        return Err(ApiError::bad_request(format!(
+            "new password must be {min_len}-128 characters"
+        )));
     }
 
     let user: User = sqlx::query_as("SELECT * FROM users WHERE id = ?")
         .bind(session.user.id)
         .fetch_one(&state.pool)
         .await?;
-    let parsed = PasswordHash::new(&user.password_hash).map_err(|_| ApiError::unauthorized())?;
-    if Argon2::default()
-        .verify_password(body.current_password.as_bytes(), &parsed)
-        .is_err()
-    {
-        return Err(ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "invalid_current_password",
-            "current password is incorrect",
-        ));
+    // A forced password change (set by an administrator) skips verification of
+    // the current password so the user can comply with the reset.
+    if user.must_change_password == 0 {
+        let parsed = PasswordHash::new(&user.password_hash).map_err(|_| ApiError::unauthorized())?;
+        if Argon2::default()
+            .verify_password(body.current_password.as_bytes(), &parsed)
+            .is_err()
+        {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "invalid_current_password",
+                "current password is incorrect",
+            ));
+        }
     }
 
     let salt = SaltString::generate(&mut OsRng);
     let hash = Argon2::default()
         .hash_password(body.new_password.as_bytes(), &salt)?
         .to_string();
-    sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?")
+    sqlx::query("UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?")
         .bind(&hash)
         .bind(session.user.id)
         .execute(&state.pool)
@@ -157,6 +169,21 @@ pub async fn change_password(
             .execute(&state.pool)
             .await?;
     }
+
+    crate::admin::audit::record(
+        &state,
+        Some(session.user.id),
+        Some(&session.user.username),
+        crate::admin::audit::ACTION_PASSWORD_CHANGED,
+        Some("user"),
+        Some(&session.user.id.to_string()),
+        Some(&session.user.username),
+        "success",
+        crate::admin::query_ip(&headers).as_deref(),
+        crate::admin::query_ua(&headers).as_deref(),
+        None,
+    )
+    .await?;
 
     Ok(StatusCode::NO_CONTENT.into_response())
 }
@@ -243,4 +270,149 @@ pub async fn change_email(
         .fetch_one(&state.pool)
         .await?;
     Ok(Json(json!({ "user": UserDto::from(user) })).into_response())
+}
+
+#[derive(Deserialize)]
+pub struct TwoFACodeBody {
+    code: String,
+}
+
+/// RFC 4648 Base32 encoding (no padding) for TOTP secrets.
+fn base32_encode(bytes: &[u8]) -> String {
+    const ALPHA: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    let mut out = String::new();
+    let mut buffer = 0u32;
+    let mut bits = 0u32;
+    for &b in bytes {
+        buffer = (buffer << 8) | b as u32;
+        bits += 8;
+        while bits >= 5 {
+            out.push(ALPHA[((buffer >> (bits - 5)) & 31) as usize] as char);
+            bits -= 5;
+        }
+    }
+    if bits > 0 {
+        out.push(ALPHA[((buffer << (5 - bits)) & 31) as usize] as char);
+    }
+    out
+}
+
+fn otp_secret() -> String {
+    let hex = crate::auth::random_hex(20);
+    let raw: Vec<u8> = (0..20)
+        .map(|i| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).unwrap())
+        .collect();
+    base32_encode(&raw)
+}
+
+fn otpauth_uri(username: &str, secret: &str) -> String {
+    fn enc(s: &str) -> String {
+        s.replace('%', "%25")
+            .replace(':', "%3A")
+            .replace('/', "%2F")
+            .replace('?', "%3F")
+            .replace('=', "%3D")
+            .replace('&', "%26")
+            .replace(' ', "%20")
+            .replace('@', "%40")
+    }
+    format!(
+        "otpauth://totp/{}:{}?secret={}&issuer={}&algorithm=SHA1&digits=6&period=30",
+        enc("RustDrive"),
+        enc(username),
+        secret,
+        enc("RustDrive")
+    )
+}
+
+pub async fn twofa_secret(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    let session = require_auth(&state, &headers).await?;
+    let cur: Option<String> = sqlx::query_scalar("SELECT twofa_secret FROM users WHERE id = ?")
+        .bind(session.user.id)
+        .fetch_one(&state.pool)
+        .await?;
+    let secret = match cur {
+        Some(s) if !s.is_empty() => s,
+        _ => {
+            let s = otp_secret();
+            sqlx::query("UPDATE users SET twofa_secret = ? WHERE id = ?")
+                .bind(&s)
+                .bind(session.user.id)
+                .execute(&state.pool)
+                .await?;
+            s
+        }
+    };
+    Ok(Json(json!({
+        "secret": secret,
+        "url": otpauth_uri(&session.user.username, &secret),
+        "enabled": session.user.twofa_enabled,
+    }))
+    .into_response())
+}
+
+pub async fn twofa_enable(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<TwoFACodeBody>,
+) -> ApiResult<Response> {
+    let session = require_auth(&state, &headers).await?;
+    check_csrf(&headers, &session)?;
+    let secret: Option<String> = sqlx::query_scalar("SELECT twofa_secret FROM users WHERE id = ?")
+        .bind(session.user.id)
+        .fetch_one(&state.pool)
+        .await?;
+    let secret = secret.unwrap_or_default();
+    if !crate::auth::verify_totp(&secret, &body.code) {
+        return Err(ApiError::bad_request("invalid authenticator code"));
+    }
+    sqlx::query("UPDATE users SET twofa_enabled = 1 WHERE id = ?")
+        .bind(session.user.id)
+        .execute(&state.pool)
+        .await?;
+    crate::admin::audit::record(
+        &state,
+        Some(session.user.id),
+        Some(session.user.username.as_str()),
+        crate::admin::audit::ACTION_TWOFA_ENABLED,
+        Some("user"),
+        Some(&session.user.id.to_string()),
+        Some(session.user.username.as_str()),
+        "success",
+        crate::admin::query_ip(&headers).as_deref(),
+        crate::admin::query_ua(&headers).as_deref(),
+        None,
+    )
+    .await?;
+    Ok(Json(json!({ "ok": true })).into_response())
+}
+
+pub async fn twofa_disable(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    let session = require_auth(&state, &headers).await?;
+    check_csrf(&headers, &session)?;
+    sqlx::query("UPDATE users SET twofa_enabled = 0, twofa_secret = NULL WHERE id = ?")
+        .bind(session.user.id)
+        .execute(&state.pool)
+        .await?;
+    crate::admin::audit::record(
+        &state,
+        Some(session.user.id),
+        Some(session.user.username.as_str()),
+        crate::admin::audit::ACTION_TWOFA_DISABLED,
+        Some("user"),
+        Some(&session.user.id.to_string()),
+        Some(session.user.username.as_str()),
+        "success",
+        crate::admin::query_ip(&headers).as_deref(),
+        crate::admin::query_ua(&headers).as_deref(),
+        None,
+    )
+    .await?;
+    Ok(Json(json!({ "ok": true })).into_response())
 }

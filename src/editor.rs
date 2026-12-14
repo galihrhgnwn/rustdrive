@@ -187,13 +187,10 @@ pub async fn write_content(
     let delta = new_size - old_size;
 
     if delta > 0 {
-        let available: i64 =
-            sqlx::query_scalar("SELECT quota_bytes - quota_used FROM users WHERE id = ?")
-                .bind(session.user.id)
-                .fetch_one(&state.pool)
-                .await?;
-        if available < delta {
-            return Err(ApiError::quota());
+        if let Some(available) = crate::admin::settings::quota_available(&state.pool, session.user.id).await? {
+            if available < delta {
+                return Err(ApiError::quota());
+            }
         }
     }
 

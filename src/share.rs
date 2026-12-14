@@ -87,6 +87,21 @@ pub async fn create(
     if days < 0 || days > 3650 {
         return Err(ApiError::bad_request("expires_days must be between 0 and 3650"));
     }
+    let max_days = crate::admin::settings::get_i64(
+        &state.pool,
+        crate::admin::settings::KEY_MAX_SHARE_EXPIRATION_DAYS,
+        30,
+    )
+    .await
+    .max(1);
+    if days > max_days {
+        return Err(ApiError::bad_request(format!(
+            "expiration cannot exceed {max_days} days"
+        )));
+    }
+    if !crate::admin::settings::get_bool(&state.pool, crate::admin::settings::KEY_PUBLIC_SHARING_ENABLED).await {
+        return Err(ApiError::forbidden("public sharing is disabled"));
+    }
     let password_hash = match &body.password {
         Some(p) => {
             if !(4..=64).contains(&p.len()) {
@@ -115,6 +130,20 @@ pub async fn create(
     .await?;
     let row = load_share(&state, &token).await?;
     let dto: ShareDto = row.into();
+    crate::admin::audit::record(
+        &state,
+        Some(session.user.id),
+        Some(&session.user.username),
+        crate::admin::audit::ACTION_SHARE_CREATED,
+        Some("share"),
+        Some(&token),
+        Some(&dto.file_name),
+        "success",
+        crate::admin::query_ip(&headers).as_deref(),
+        crate::admin::query_ua(&headers).as_deref(),
+        None,
+    )
+    .await?;
     Ok((StatusCode::CREATED, Json(json!({ "share": dto }))).into_response())
 }
 
@@ -146,6 +175,20 @@ pub async fn revoke(
         .bind(row.id)
         .execute(&state.pool)
         .await?;
+    crate::admin::audit::record(
+        &state,
+        Some(session.user.id),
+        Some(&session.user.username),
+        crate::admin::audit::ACTION_SHARE_REVOKED,
+        Some("share"),
+        Some(&token),
+        Some(&row.file_name),
+        "success",
+        crate::admin::query_ip(&headers).as_deref(),
+        crate::admin::query_ua(&headers).as_deref(),
+        None,
+    )
+    .await?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
@@ -306,6 +349,21 @@ async fn download_impl(state: &AppState, token: &str, password: Option<&str>) ->
     if affected == 0 {
         return Ok(dead_response(false));
     }
+
+    let _ = crate::admin::audit::record(
+        &state,
+        None,
+        Some("anonymous"),
+        crate::admin::audit::ACTION_FILE_DOWNLOAD,
+        Some("share"),
+        Some(token),
+        Some(&name),
+        "success",
+        None,
+        None,
+        None,
+    )
+    .await;
 
     let path = state.file_path(&stored);
     let file = tokio::fs::File::open(&path).await?;

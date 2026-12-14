@@ -242,6 +242,20 @@ pub async fn permanent_delete(
         }
     }
     purge_node(&state, &node).await?;
+    crate::admin::audit::record(
+        &state,
+        Some(session.user.id),
+        Some(&session.user.username),
+        crate::admin::audit::ACTION_FILE_DELETE,
+        Some("node"),
+        Some(&id.to_string()),
+        Some(&node.name),
+        "success",
+        crate::admin::query_ip(&headers).as_deref(),
+        crate::admin::query_ua(&headers).as_deref(),
+        Some(json!({ "permanent": true })),
+    )
+    .await?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
@@ -264,6 +278,20 @@ pub async fn empty_trash(
             purge_node(&state, &n).await?;
         }
     }
+    crate::admin::audit::record(
+        &state,
+        Some(session.user.id),
+        Some(&session.user.username),
+        crate::admin::audit::ACTION_FILE_DELETE,
+        Some("trash"),
+        None,
+        Some("empty trash"),
+        "success",
+        crate::admin::query_ip(&headers).as_deref(),
+        crate::admin::query_ua(&headers).as_deref(),
+        Some(json!({ "permanent": true, "roots": trashed.len() })),
+    )
+    .await?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
@@ -422,13 +450,10 @@ pub async fn restore_version(
 
     let delta = v_size - node.size_bytes;
     if delta > 0 {
-        let available: i64 =
-            sqlx::query_scalar("SELECT quota_bytes - quota_used FROM users WHERE id = ?")
-                .bind(session.user.id)
-                .fetch_one(&state.pool)
-                .await?;
-        if available < delta {
-            return Err(ApiError::quota());
+        if let Some(available) = crate::admin::settings::quota_available(&state.pool, session.user.id).await? {
+            if available < delta {
+                return Err(ApiError::quota());
+            }
         }
     }
 

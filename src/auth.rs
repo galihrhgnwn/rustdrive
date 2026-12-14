@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 use std::net::SocketAddr;
 use std::time::Duration;
 
+use crate::admin::{classify_ua, query_ip, query_ua};
 use crate::error::{ApiError, ApiResult};
 use crate::http_util::{
     append_clear_cookie, append_session_cookies, check_csrf, parse_cookies, require_auth,
@@ -47,7 +48,8 @@ pub fn random_hex(bytes: usize) -> String {
 }
 
 /// Look up a session by its raw cookie value. Returns None when the session is
-/// missing, expired, or invalid. Expired sessions are deleted lazily.
+/// missing, expired, or invalid. Expired sessions and sessions owned by a
+/// suspended account are deleted lazily.
 pub async fn user_from_session(pool: &sqlx::SqlitePool, raw: Option<&str>) -> Option<SessionData> {
     let raw = raw?;
     if raw.is_empty() || raw.len() > 128 {
@@ -75,26 +77,48 @@ pub async fn user_from_session(pool: &sqlx::SqlitePool, raw: Option<&str>) -> Op
         .fetch_one(pool)
         .await
         .ok()?;
+    if user.status == "suspended" {
+        let _ = sqlx::query("DELETE FROM sessions WHERE user_id = ?")
+            .bind(user.id)
+            .execute(pool)
+            .await;
+        return None;
+    }
     Some(SessionData {
         user: user.into(),
         csrf: row.csrf_token,
     })
 }
 
-async fn issue_session(pool: &sqlx::SqlitePool, user_id: i64, ttl_hours: i64) -> ApiResult<(String, String)> {
+async fn issue_session(
+    pool: &sqlx::SqlitePool,
+    user_id: i64,
+    ttl_hours: i64,
+    ip: Option<String>,
+    ua: Option<String>,
+) -> ApiResult<(String, String)> {
     let token = random_hex(32);
     let csrf = random_hex(16);
     let token_hash = hex_sha256(&token);
     let now = Utc::now().timestamp();
     let exp = now + ttl_hours * 3600;
+    let (device, browser) = match ua.as_deref() {
+        Some(u) => classify_ua(u),
+        None => ("Unknown".to_string(), "Other".to_string()),
+    };
     sqlx::query(
-        "INSERT INTO sessions (token_hash, user_id, csrf_token, created_at, expires_at) \n         VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO sessions (token_hash, user_id, csrf_token, created_at, expires_at, ip, user_agent, device, browser, last_activity_at) \n         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&token_hash)
     .bind(user_id)
     .bind(&csrf)
     .bind(now)
     .bind(exp)
+    .bind(ip)
+    .bind(ua)
+    .bind(device)
+    .bind(browser)
+    .bind(now)
     .execute(pool)
     .await?;
     Ok((token, csrf))
@@ -125,10 +149,17 @@ pub struct RegisterBody {
 pub async fn register(
     State(state): axum::extract::State<AppState>,
     ConnectInfo(addr): axum::extract::ConnectInfo<SocketAddr>,
+    headers: axum::http::HeaderMap,
     Json(body): Json<RegisterBody>,
 ) -> ApiResult<Response> {
     if !state.limiter.allow(&format!("register:{addr}"), 10, Duration::from_secs(300)) {
         return Err(ApiError::too_many());
+    }
+    use crate::admin::settings::{
+        self, KEY_DEFAULT_QUOTA_BYTES, KEY_DEFAULT_USER_ROLE, KEY_REGISTRATION_ENABLED,
+    };
+    if !settings::get_bool(&state.pool, KEY_REGISTRATION_ENABLED).await {
+        return Err(ApiError::forbidden("registration is disabled"));
     }
     let username = body.username.trim();
     let email = body.email.trim();
@@ -163,22 +194,50 @@ pub async fn register(
         .hash_password(body.password.as_bytes(), &salt)?
         .to_string();
     let now = Utc::now().timestamp();
+    let default_role = settings::get(&state.pool, KEY_DEFAULT_USER_ROLE).await;
+    let role = if default_role == "admin" { "admin" } else { "user" };
+    let quota = settings::get_i64(&state.pool, KEY_DEFAULT_QUOTA_BYTES, 5368709120)
+        .await
+        .max(-1);
     let user_id = sqlx::query_scalar::<_, i64>(
-        "INSERT INTO users (username, email, password_hash, created_at) VALUES (?, ?, ?, ?) \n         RETURNING id",
+        "INSERT INTO users (username, email, password_hash, role, quota_bytes, created_at) VALUES (?, ?, ?, ?, ?, ?) \n         RETURNING id",
     )
     .bind(username)
     .bind(email)
     .bind(&hash)
+    .bind(role)
+    .bind(quota)
     .bind(now)
     .fetch_one(&state.pool)
     .await?;
 
-    let (token, csrf) = issue_session(&state.pool, user_id, state.config.session_ttl_hours).await?;
+    let (token, csrf) = issue_session(
+        &state.pool,
+        user_id,
+        state.config.session_ttl_hours,
+        query_ip(&headers),
+        query_ua(&headers),
+    )
+    .await?;
     let user: User = sqlx::query_as("SELECT * FROM users WHERE id = ?")
         .bind(user_id)
         .fetch_one(&state.pool)
         .await?;
-    let dto: UserDto = user.into();
+    let dto: UserDto = user.clone().into();
+    crate::admin::audit::record(
+        &state,
+        Some(user_id),
+        Some(&user.username),
+        crate::admin::audit::ACTION_ADMIN_ACTION,
+        Some("user"),
+        Some(&user_id.to_string()),
+        Some(&user.username),
+        "success",
+        query_ip(&headers).as_deref(),
+        query_ua(&headers).as_deref(),
+        Some(json!({ "action": "register" })),
+    )
+    .await?;
     let mut resp = Json(json!({ "user": dto })).into_response();
     append_session_cookies(&mut resp, &token, &csrf, &state);
     Ok(resp)
@@ -188,16 +247,79 @@ pub async fn register(
 pub struct LoginBody {
     identifier: String,
     password: String,
+    #[serde(default)]
+    twofa_code: Option<String>,
+}
+
+pub(crate) fn verify_totp(secret: &str, code: &str) -> bool {
+    use hmac::{Hmac, Mac};
+    use sha1::Sha1;
+
+    type HmacSha1 = Hmac<Sha1>;
+
+    fn base32_decode(s: &str) -> Option<Vec<u8>> {
+        const ALPHA: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+        let mut bits = 0u32;
+        let mut buffer = 0u32;
+        let mut out = Vec::new();
+        for c in s.trim().chars() {
+            let v = ALPHA
+                .iter()
+                .position(|&a| (a as char) == c.to_ascii_uppercase())? as u32;
+            buffer = (buffer << 5) | v;
+            bits += 5;
+            if bits >= 8 {
+                bits -= 8;
+                out.push((buffer >> bits) as u8);
+            }
+        }
+        Some(out)
+    }
+
+    fn hotp_sha1(key: &[u8], counter: u64) -> u32 {
+        let mut mac = HmacSha1::new_from_slice(key).unwrap();
+        mac.update(&counter.to_be_bytes());
+        let result = mac.finalize().into_bytes();
+        let offset = (result[19] & 0x0f) as usize;
+        let code = ((result[offset] as u32 & 0x7f) << 24)
+            | ((result[offset + 1] as u32) << 16)
+            | ((result[offset + 2] as u32) << 8)
+            | (result[offset + 3] as u32);
+        code % 1_000_000
+    }
+
+    let Some(key) = base32_decode(secret) else {
+        return false;
+    };
+    let code = code.trim();
+    if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    let expected: u32 = code.parse().unwrap_or(0);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let t = now / 30;
+    for counter in t.saturating_sub(1)..=t + 1 {
+        if hotp_sha1(&key, counter) == expected {
+            return true;
+        }
+    }
+    false
 }
 
 pub async fn login(
     State(state): axum::extract::State<AppState>,
     ConnectInfo(addr): axum::extract::ConnectInfo<SocketAddr>,
+    headers: axum::http::HeaderMap,
     Json(body): Json<LoginBody>,
 ) -> ApiResult<Response> {
     if !state.limiter.allow(&format!("login:{addr}"), 10, Duration::from_secs(300)) {
         return Err(ApiError::too_many());
     }
+    let ip = query_ip(&headers);
+    let ua = query_ua(&headers);
     let identifier = body.identifier.trim();
     if identifier.is_empty() || body.password.is_empty() {
         return Err(ApiError::bad_request("identifier and password are required"));
@@ -213,7 +335,27 @@ pub async fn login(
 
     let user = match user {
         Some(u) => u,
-        None => return Err(ApiError::new(StatusCode::UNAUTHORIZED, "invalid_credentials", "invalid username/email or password")),
+        None => {
+            crate::admin::audit::record(
+                &state,
+                None,
+                Some(identifier),
+                crate::admin::audit::ACTION_LOGIN_FAILED,
+                Some("user"),
+                None,
+                None,
+                "failed",
+                ip.as_deref(),
+                ua.as_deref(),
+                Some(json!({ "reason": "unknown_user" })),
+            )
+            .await?;
+            return Err(ApiError::new(
+                StatusCode::UNAUTHORIZED,
+                "invalid_credentials",
+                "invalid username/email or password",
+            ));
+        }
     };
 
     let parsed = PasswordHash::new(&user.password_hash).map_err(|_| ApiError::unauthorized())?;
@@ -221,10 +363,115 @@ pub async fn login(
         .verify_password(body.password.as_bytes(), &parsed)
         .is_err()
     {
-        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "invalid_credentials", "invalid username/email or password"));
+        crate::admin::audit::record(
+            &state,
+            Some(user.id),
+            Some(&user.username),
+            crate::admin::audit::ACTION_LOGIN_FAILED,
+            Some("user"),
+            Some(&user.id.to_string()),
+            Some(&user.username),
+            "failed",
+            ip.as_deref(),
+            ua.as_deref(),
+            Some(json!({ "reason": "bad_password" })),
+        )
+        .await?;
+        return Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "invalid_credentials",
+            "invalid username/email or password",
+        ));
     }
 
-    let (token, csrf) = issue_session(&state.pool, user.id, state.config.session_ttl_hours).await?;
+    if user.twofa_enabled != 0 {
+        let code = body.twofa_code.as_deref().unwrap_or("");
+        if code.is_empty() {
+            return Err(ApiError::new(
+                StatusCode::UNAUTHORIZED,
+                "twofa_required",
+                "two-factor authentication code required",
+            ));
+        }
+        let secret: Option<String> = sqlx::query_scalar("SELECT twofa_secret FROM users WHERE id = ?")
+            .bind(user.id)
+            .fetch_one(&state.pool)
+            .await?;
+        let secret = secret.unwrap_or_default();
+        if !verify_totp(&secret, code) {
+            crate::admin::audit::record(
+                &state,
+                Some(user.id),
+                Some(&user.username),
+                crate::admin::audit::ACTION_LOGIN_FAILED,
+                Some("user"),
+                Some(&user.id.to_string()),
+                Some(&user.username),
+                "failed",
+                ip.as_deref(),
+                ua.as_deref(),
+                Some(json!({ "reason": "bad_twofa" })),
+            )
+            .await?;
+            return Err(ApiError::new(
+                StatusCode::UNAUTHORIZED,
+                "invalid_twofa_code",
+                "incorrect two-factor authentication code",
+            ));
+        }
+    }
+
+    if user.status == "suspended" {
+        crate::admin::audit::record(
+            &state,
+            Some(user.id),
+            Some(&user.username),
+            crate::admin::audit::ACTION_LOGIN_FAILED,
+            Some("user"),
+            Some(&user.id.to_string()),
+            Some(&user.username),
+            "blocked",
+            ip.as_deref(),
+            ua.as_deref(),
+            Some(json!({ "reason": "suspended" })),
+        )
+        .await?;
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "account_suspended",
+            "this account is suspended",
+        ));
+    }
+
+    let (token, csrf) = issue_session(
+        &state.pool,
+        user.id,
+        state.config.session_ttl_hours,
+        ip.clone(),
+        ua.clone(),
+    )
+    .await?;
+    let now = Utc::now().timestamp();
+    sqlx::query("UPDATE users SET last_login_at = ?, last_activity_at = ? WHERE id = ?")
+        .bind(now)
+        .bind(now)
+        .bind(user.id)
+        .execute(&state.pool)
+        .await?;
+    crate::admin::audit::record(
+        &state,
+        Some(user.id),
+        Some(&user.username),
+        crate::admin::audit::ACTION_LOGIN,
+        Some("user"),
+        Some(&user.id.to_string()),
+        Some(&user.username),
+        "success",
+        ip.as_deref(),
+        ua.as_deref(),
+        None,
+    )
+    .await?;
     let dto: UserDto = user.into();
     let mut resp = Json(json!({ "user": dto })).into_response();
     append_session_cookies(&mut resp, &token, &csrf, &state);
@@ -245,6 +492,20 @@ pub async fn logout(
             .execute(&state.pool)
             .await?;
     }
+    crate::admin::audit::record(
+        &state,
+        Some(session.user.id),
+        Some(&session.user.username),
+        crate::admin::audit::ACTION_LOGOUT,
+        Some("user"),
+        Some(&session.user.id.to_string()),
+        Some(&session.user.username),
+        "success",
+        query_ip(&headers).as_deref(),
+        query_ua(&headers).as_deref(),
+        None,
+    )
+    .await?;
     let mut resp = StatusCode::NO_CONTENT.into_response();
     append_clear_cookie(&mut resp, SESSION_COOKIE);
     append_clear_cookie(&mut resp, CSRF_COOKIE);

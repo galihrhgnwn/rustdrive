@@ -93,6 +93,22 @@ pub async fn create_file(
     let stored = random_hex(16);
     let blob_path = state.file_path(&stored);
     tokio::fs::write(&blob_path, b"").await?;
+    let allowed = crate::admin::settings::get(&state.pool, crate::admin::settings::KEY_ALLOWED_EXTENSIONS).await;
+    if !allowed.trim().is_empty() {
+        let ext = std::path::Path::new(body.name.trim())
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_lowercase())
+            .unwrap_or_default();
+        let ok = allowed
+            .split(',')
+            .map(|s| s.trim().trim_start_matches('.'))
+            .any(|a| a.eq_ignore_ascii_case(&ext));
+        if !ok {
+            let _ = tokio::fs::remove_file(&blob_path).await;
+            return Err(ApiError::bad_request(format!("file type .{ext} is not allowed")));
+        }
+    }
     let now = Utc::now().timestamp();
     let id = match sqlx::query_scalar::<_, i64>(
         "INSERT INTO nodes (user_id, parent_id, kind, name, stored_name, size_bytes, mime_type, created_at, updated_at) \n         VALUES (?, ?, 'file', ?, ?, 0, ?, ?, ?) RETURNING id",
@@ -117,7 +133,24 @@ pub async fn create_file(
         .bind(id)
         .fetch_one(&state.pool)
         .await?;
-    let dto: NodeDto = node.into();
+    let dto: NodeDto = node.clone().into();
+    {
+        use crate::admin::audit::{record, ACTION_FILE_UPLOAD};
+        let _ = record(
+            &state,
+            Some(session.user.id),
+            Some(&session.user.username),
+            ACTION_FILE_UPLOAD,
+            Some("node"),
+            Some(&id.to_string()),
+            Some(&node.name),
+            "success",
+            crate::admin::query_ip(&headers).as_deref(),
+            crate::admin::query_ua(&headers).as_deref(),
+            Some(json!({ "size_bytes": node.size_bytes })),
+        )
+        .await;
+    }
     Ok((StatusCode::CREATED, Json(json!({ "node": dto }))).into_response())
 }
 
@@ -149,7 +182,24 @@ pub async fn create_folder(
         .bind(id)
         .fetch_one(&state.pool)
         .await?;
-    let dto: NodeDto = node.into();
+    let dto: NodeDto = node.clone().into();
+    {
+        use crate::admin::audit::{record, ACTION_FILE_UPLOAD};
+        let _ = record(
+            &state,
+            Some(session.user.id),
+            Some(&session.user.username),
+            ACTION_FILE_UPLOAD,
+            Some("node"),
+            Some(&id.to_string()),
+            Some(&node.name),
+            "success",
+            crate::admin::query_ip(&headers).as_deref(),
+            crate::admin::query_ua(&headers).as_deref(),
+            Some(json!({ "size_bytes": node.size_bytes })),
+        )
+        .await;
+    }
     Ok((StatusCode::CREATED, Json(json!({ "node": dto }))).into_response())
 }
 
@@ -197,7 +247,14 @@ pub async fn upload(
     let tmp_path = tmp_dir.join(&stored);
     let final_path = state.file_path(&stored);
 
-    let max = state.config.max_upload_bytes;
+    let max_mb = crate::admin::settings::get_i64(
+        &state.pool,
+        crate::admin::settings::KEY_MAX_UPLOAD_MB,
+        (state.config.max_upload_bytes / 1024 / 1024) as i64,
+    )
+    .await
+    .max(1);
+    let max = (max_mb * 1024 * 1024) as u64;
     let mut total: u64 = 0;
     let mut tmp = tokio::fs::File::create(&tmp_path).await?;
     loop {
@@ -217,12 +274,31 @@ pub async fn upload(
     }
     tmp.flush().await?;
     drop(tmp);
+
+    // Enforce the admin-configured allowed-extension list when one is set.
+    let allowed = crate::admin::settings::get(&state.pool, crate::admin::settings::KEY_ALLOWED_EXTENSIONS).await;
+    if !allowed.trim().is_empty() {
+        let ext = std::path::Path::new(&name)
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_lowercase())
+            .unwrap_or_default();
+        let ok = allowed
+            .split(',')
+            .map(|s| s.trim().trim_start_matches('.'))
+            .any(|a| a.eq_ignore_ascii_case(&ext));
+        if !ok {
+            let _ = tokio::fs::remove_file(&tmp_path).await;
+            return Err(ApiError::bad_request(format!("file type .{ext} is not allowed")));
+        }
+    }
+
     tokio::fs::rename(&tmp_path, &final_path).await?;
 
     let size = total as i64;
     // Conditionally claim quota: this fails when the user is over quota.
     let claimed = sqlx::query(
-        "UPDATE users SET quota_used = quota_used + ? WHERE id = ? AND quota_used + ? <= quota_bytes",
+        "UPDATE users SET quota_used = quota_used + ? WHERE id = ? AND (quota_bytes < 0 OR quota_used + ? <= quota_bytes)",
     )
     .bind(size)
     .bind(session.user.id)
@@ -267,7 +343,24 @@ pub async fn upload(
         .bind(id)
         .fetch_one(&state.pool)
         .await?;
-    let dto: NodeDto = node.into();
+    let dto: NodeDto = node.clone().into();
+    {
+        use crate::admin::audit::{record, ACTION_FILE_UPLOAD};
+        let _ = record(
+            &state,
+            Some(session.user.id),
+            Some(&session.user.username),
+            ACTION_FILE_UPLOAD,
+            Some("node"),
+            Some(&id.to_string()),
+            Some(&node.name),
+            "success",
+            crate::admin::query_ip(&headers).as_deref(),
+            crate::admin::query_ua(&headers).as_deref(),
+            Some(json!({ "size_bytes": node.size_bytes })),
+        )
+        .await;
+    }
     Ok((StatusCode::CREATED, Json(json!({ "node": dto }))).into_response())
 }
 
@@ -536,6 +629,20 @@ pub async fn delete_node(
     .execute(&state.pool)
     .await?
     .rows_affected();
+    crate::admin::audit::record(
+        &state,
+        Some(session.user.id),
+        Some(&session.user.username),
+        crate::admin::audit::ACTION_FILE_DELETE,
+        Some("node"),
+        Some(&id.to_string()),
+        Some(&node.name),
+        "success",
+        crate::admin::query_ip(&headers).as_deref(),
+        crate::admin::query_ua(&headers).as_deref(),
+        Some(json!({ "deleted": affected })),
+    )
+    .await?;
     Ok(Json(json!({ "deleted": affected })).into_response())
 }
 
@@ -552,6 +659,20 @@ pub async fn download(
     if node.kind != "file" {
         return Err(ApiError::bad_request("folders cannot be downloaded"));
     }
+    crate::admin::audit::record(
+        &state,
+        Some(session.user.id),
+        Some(&session.user.username),
+        crate::admin::audit::ACTION_FILE_DOWNLOAD,
+        Some("node"),
+        Some(&id.to_string()),
+        Some(&node.name),
+        "success",
+        crate::admin::query_ip(&headers).as_deref(),
+        crate::admin::query_ua(&headers).as_deref(),
+        None,
+    )
+    .await?;
     let stored = node
         .stored_name
         .as_deref()
@@ -593,14 +714,10 @@ pub async fn copy_node(
         files_in_subtree(&state, session.user.id, node.id).await?
     };
     if top_bytes > 0 {
-        let available: i64 = sqlx::query_scalar(
-            "SELECT quota_bytes - quota_used FROM users WHERE id = ?",
-        )
-        .bind(session.user.id)
-        .fetch_one(&state.pool)
-        .await?;
-        if available < top_bytes {
-            return Err(ApiError::quota());
+        if let Some(available) = crate::admin::settings::quota_available(&state.pool, session.user.id).await? {
+            if available < top_bytes {
+                return Err(ApiError::quota());
+            }
         }
     }
 
