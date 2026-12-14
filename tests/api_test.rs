@@ -770,3 +770,261 @@ async fn editor_rejects_binary() {
     let v: Value = r.json().await.unwrap();
     assert_eq!(v["code"], "invalid_input");
 }
+
+
+#[tokio::test]
+async fn trash_flow() {
+    let srv = spawn().await;
+    let c = Client::new();
+    let (_, cookies) = register(&c, &srv.base, "trashy").await;
+    let csrf = cookies.get("csrf").cloned().unwrap();
+    let cookie = cookie_header(&cookies);
+
+    let fid = {
+        let form = reqwest::multipart::Form::new().part(
+            "file",
+            reqwest::multipart::Part::bytes(b"hello trash".to_vec())
+                .file_name("trash.txt")
+                .mime_str("text/plain")
+                .unwrap(),
+        );
+        let r = c
+            .post(format!("{}/api/files", srv.base))
+            .header("Cookie", &cookie)
+            .header("X-CSRF-Token", &csrf)
+            .multipart(form)
+            .send().await.unwrap();
+        assert_eq!(r.status(), 201);
+        r.json::<Value>().await.unwrap()["node"]["id"].as_i64().unwrap()
+    };
+
+    // Delete moves to trash (soft delete).
+    let r = c
+        .delete(format!("{}/api/nodes/{fid}", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .send().await.unwrap();
+    assert_eq!(r.status(), 200);
+    let v: Value = r.json().await.unwrap();
+    assert_eq!(v["deleted"].as_u64().unwrap(), 1);
+
+    // Root browse no longer shows it.
+    let r = c.get(format!("{}/api/browse", srv.base))
+        .header("Cookie", &cookie).send().await.unwrap();
+    let br: Value = r.json().await.unwrap();
+    assert_eq!(br["items"].as_array().unwrap().len(), 0);
+
+    // Trash lists it.
+    let r = c.get(format!("{}/api/trash", srv.base))
+        .header("Cookie", &cookie).send().await.unwrap();
+    let tr: Value = r.json().await.unwrap();
+    assert_eq!(tr["items"].as_array().unwrap().len(), 1);
+
+    // Restore brings it back.
+    let r = c
+        .post(format!("{}/api/nodes/{fid}/restore", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .send().await.unwrap();
+    assert_eq!(r.status(), 200);
+    let r = c.get(format!("{}/api/browse", srv.base))
+        .header("Cookie", &cookie).send().await.unwrap();
+    let br: Value = r.json().await.unwrap();
+    assert_eq!(br["items"].as_array().unwrap().len(), 1);
+
+    // Delete again, then permanent delete.
+    let _ = c
+        .delete(format!("{}/api/nodes/{fid}", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .send().await.unwrap();
+    let r = c
+        .post(format!("{}/api/nodes/{fid}/purge", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .send().await.unwrap();
+    assert_eq!(r.status(), 204);
+    let r = c.get(format!("{}/api/trash", srv.base))
+        .header("Cookie", &cookie).send().await.unwrap();
+    let tr: Value = r.json().await.unwrap();
+    assert_eq!(tr["items"].as_array().unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn favorites_recent_flow() {
+    let srv = spawn().await;
+    let c = Client::new();
+    let (_, cookies) = register(&c, &srv.base, "favre").await;
+    let csrf = cookies.get("csrf").cloned().unwrap();
+    let cookie = cookie_header(&cookies);
+
+    let fid = {
+        let form = reqwest::multipart::Form::new().part(
+            "file",
+            reqwest::multipart::Part::bytes(b"fav content".to_vec())
+                .file_name("fav.txt")
+                .mime_str("text/plain")
+                .unwrap(),
+        );
+        let r = c
+            .post(format!("{}/api/files", srv.base))
+            .header("Cookie", &cookie)
+            .header("X-CSRF-Token", &csrf)
+            .multipart(form)
+            .send().await.unwrap();
+        assert_eq!(r.status(), 201);
+        r.json::<Value>().await.unwrap()["node"]["id"].as_i64().unwrap()
+    };
+
+    // Add favorite.
+    let r = c
+        .post(format!("{}/api/nodes/{fid}/favorite", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .send().await.unwrap();
+    assert_eq!(r.status(), 204);
+
+    let r = c.get(format!("{}/api/favorites", srv.base))
+        .header("Cookie", &cookie).send().await.unwrap();
+    let f: Value = r.json().await.unwrap();
+    let favs = f["items"].as_array().unwrap();
+    assert_eq!(favs.len(), 1);
+    assert_eq!(favs[0]["id"].as_i64().unwrap(), fid);
+
+    // Opening content records recent.
+    let r = c.get(format!("{}/api/nodes/{fid}/content", srv.base))
+        .header("Cookie", &cookie).send().await.unwrap();
+    assert_eq!(r.status(), 200);
+    let r = c.get(format!("{}/api/recent", srv.base))
+        .header("Cookie", &cookie).send().await.unwrap();
+    let rc: Value = r.json().await.unwrap();
+    let recents = rc["items"].as_array().unwrap();
+    assert_eq!(recents.len(), 1);
+    assert_eq!(recents[0]["id"].as_i64().unwrap(), fid);
+
+    // Remove favorite.
+    let r = c
+        .delete(format!("{}/api/nodes/{fid}/favorite", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .send().await.unwrap();
+    assert_eq!(r.status(), 204);
+    let r = c.get(format!("{}/api/favorites", srv.base))
+        .header("Cookie", &cookie).send().await.unwrap();
+    let f: Value = r.json().await.unwrap();
+    assert_eq!(f["items"].as_array().unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn versions_flow() {
+    let srv = spawn().await;
+    let c = Client::new();
+    let (_, cookies) = register(&c, &srv.base, "versy").await;
+    let csrf = cookies.get("csrf").cloned().unwrap();
+    let cookie = cookie_header(&cookies);
+
+    let fid = {
+        let form = reqwest::multipart::Form::new().part(
+            "file",
+            reqwest::multipart::Part::bytes(b"v1".to_vec())
+                .file_name("code.txt")
+                .mime_str("text/plain")
+                .unwrap(),
+        );
+        let r = c
+            .post(format!("{}/api/files", srv.base))
+            .header("Cookie", &cookie)
+            .header("X-CSRF-Token", &csrf)
+            .multipart(form)
+            .send().await.unwrap();
+        assert_eq!(r.status(), 201);
+        r.json::<Value>().await.unwrap()["node"]["id"].as_i64().unwrap()
+    };
+
+    let save = |content: String| {
+        let c = c.clone();
+        let base = srv.base.clone();
+        let cookie = cookie.clone();
+        let csrf = csrf.clone();
+        async move {
+            c.put(format!("{base}/api/nodes/{fid}/content"))
+                .header("Cookie", &cookie)
+                .header("X-CSRF-Token", &csrf)
+                .json(&json!({"content": content}))
+                .send().await.unwrap()
+                .status()
+        }
+    };
+    assert_eq!(save("v2".to_string()).await, 200);
+    assert_eq!(save("v3".to_string()).await, 200);
+
+    let r = c.get(format!("{}/api/nodes/{fid}/versions", srv.base))
+        .header("Cookie", &cookie).send().await.unwrap();
+    let v: Value = r.json().await.unwrap();
+    let versions = v["versions"].as_array().unwrap();
+    assert!(versions.len() >= 2);
+
+    // Restore the earliest version (v1).
+    let vid = versions.last().unwrap()["id"].as_i64().unwrap();
+    let r = c
+        .post(format!("{}/api/nodes/{fid}/versions/{vid}", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .send().await.unwrap();
+    assert_eq!(r.status(), 200);
+    let r = c.get(format!("{}/api/nodes/{fid}/content", srv.base))
+        .header("Cookie", &cookie).send().await.unwrap();
+    let cv: Value = r.json().await.unwrap();
+    assert_eq!(cv["content"], "v1");
+}
+
+#[tokio::test]
+async fn share_password_flow() {
+    let srv = spawn().await;
+    let c = Client::new();
+    let (_, cookies) = register(&c, &srv.base, "shpass").await;
+    let csrf = cookies.get("csrf").cloned().unwrap();
+    let cookie = cookie_header(&cookies);
+
+    let fid = {
+        let form = reqwest::multipart::Form::new().part(
+            "file",
+            reqwest::multipart::Part::bytes(b"secret".to_vec())
+                .file_name("note.txt")
+                .mime_str("text/plain")
+                .unwrap(),
+        );
+        let r = c
+            .post(format!("{}/api/files", srv.base))
+            .header("Cookie", &cookie)
+            .header("X-CSRF-Token", &csrf)
+            .multipart(form)
+            .send().await.unwrap();
+        assert_eq!(r.status(), 201);
+        r.json::<Value>().await.unwrap()["node"]["id"].as_i64().unwrap()
+    };
+
+    let r = c
+        .post(format!("{}/api/nodes/{fid}/share", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .json(&json!({"password": "hunter2", "allow_download": true}))
+        .send().await.unwrap();
+    assert_eq!(r.status(), 201);
+    let sh: Value = r.json().await.unwrap();
+    let token = sh["share"]["token"].as_str().unwrap().to_string();
+    assert_eq!(sh["share"]["has_password"], true);
+
+    // GET without password -> 401.
+    let r = c.get(format!("{}/s/{token}/download", srv.base)).send().await.unwrap();
+    assert_eq!(r.status(), 401);
+    // Wrong password -> 401.
+    let r = c.post(format!("{}/s/{token}/download", srv.base))
+        .form(&[("password", "wrong")]).send().await.unwrap();
+    assert_eq!(r.status(), 401);
+    // Correct password -> 200 and content.
+    let r = c.post(format!("{}/s/{token}/download", srv.base))
+        .form(&[("password", "hunter2")]).send().await.unwrap();
+    assert_eq!(r.status(), 200);
+    assert_eq!(r.text().await.unwrap(), "secret");
+}
