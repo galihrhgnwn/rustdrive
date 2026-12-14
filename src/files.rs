@@ -67,6 +67,60 @@ pub struct CreateFolderBody {
     parent_id: Option<i64>,
 }
 
+#[derive(Deserialize)]
+pub struct CreateFileBody {
+    name: String,
+    parent_id: Option<i64>,
+}
+
+pub async fn create_file(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<CreateFileBody>,
+) -> ApiResult<Response> {
+    let session = require_auth(&state, &headers).await?;
+    check_csrf(&headers, &session)?;
+    if !valid_name(&body.name) {
+        return Err(ApiError::bad_request("invalid file name"));
+    }
+    if let Some(p) = body.parent_id {
+        ensure_folder(&state, session.user.id, p).await?;
+    }
+    let mime = mime_guess::from_path(&body.name)
+        .first()
+        .map(|m| m.to_string())
+        .unwrap_or_else(|| "application/octet-stream".to_string());
+    let stored = random_hex(16);
+    let blob_path = state.file_path(&stored);
+    tokio::fs::write(&blob_path, b"").await?;
+    let now = Utc::now().timestamp();
+    let id = match sqlx::query_scalar::<_, i64>(
+        "INSERT INTO nodes (user_id, parent_id, kind, name, stored_name, size_bytes, mime_type, created_at, updated_at) \n         VALUES (?, ?, 'file', ?, ?, 0, ?, ?, ?) RETURNING id",
+    )
+    .bind(session.user.id)
+    .bind(body.parent_id)
+    .bind(body.name.trim())
+    .bind(&stored)
+    .bind(&mime)
+    .bind(now)
+    .bind(now)
+    .fetch_one(&state.pool)
+    .await
+    {
+        Ok(id) => id,
+        Err(e) => {
+            let _ = tokio::fs::remove_file(&blob_path).await;
+            return Err(e.into());
+        }
+    };
+    let node: Node = sqlx::query_as("SELECT * FROM nodes WHERE id = ?")
+        .bind(id)
+        .fetch_one(&state.pool)
+        .await?;
+    let dto: NodeDto = node.into();
+    Ok((StatusCode::CREATED, Json(json!({ "node": dto }))).into_response())
+}
+
 pub async fn create_folder(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -108,10 +162,27 @@ pub async fn upload(
     check_csrf(&headers, &session)?;
 
     // The embed form contains exactly one `file` field, so take it directly.
-    let mut field = multipart
-        .next_field()
-        .await?
-        .ok_or_else(|| ApiError::bad_request("missing file field"))?;
+    let mut parent_id: Option<i64> = None;
+    let field = loop {
+        match multipart.next_field().await? {
+            Some(f) => {
+                match f.name().unwrap_or("") {
+                    "parent_id" => {
+                        if let Ok(t) = f.text().await {
+                            parent_id = t.trim().parse::<i64>().ok();
+                        }
+                    }
+                    "file" => break Some(f),
+                    _ => {}
+                }
+            }
+            None => break None,
+        }
+    };
+    let mut field = field.ok_or_else(|| ApiError::bad_request("missing file field"))?;
+    if let Some(p) = parent_id {
+        ensure_folder(&state, session.user.id, p).await?;
+    }
     let original = field.file_name().unwrap_or("file").to_string();
     let name = sanitize_filename(&original);
     let mime = field
@@ -166,9 +237,10 @@ pub async fn upload(
 
     let now = Utc::now().timestamp();
     let id = match sqlx::query_scalar::<_, i64>(
-        "INSERT INTO nodes (user_id, parent_id, kind, name, stored_name, size_bytes, mime_type, created_at, updated_at) \n         VALUES (?, NULL, 'file', ?, ?, ?, ?, ?, ?) RETURNING id",
+        "INSERT INTO nodes (user_id, parent_id, kind, name, stored_name, size_bytes, mime_type, created_at, updated_at) \n         VALUES (?, ?, 'file', ?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(session.user.id)
+    .bind(parent_id)
     .bind(&name)
     .bind(&stored)
     .bind(size)
