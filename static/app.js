@@ -570,6 +570,11 @@
           state.user = data.user;
           state.quota = { used: data.user.quota_used, total: data.user.quota_bytes };
         }
+        // Administrators land in the admin console automatically.
+        if (state.user.role === 'super_admin' || state.user.role === 'admin') {
+          window.location.href = '/admin';
+          return;
+        }
         await navigateTo(await parseRoute());
       } catch (err) {
         errorEl.textContent = err.message;
