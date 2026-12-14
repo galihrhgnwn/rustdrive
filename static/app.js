@@ -20,7 +20,7 @@
       createShare: 'Create share link', maxDownloads: 'Max downloads (optional)',
       expireDays: 'Expires in (days)', sharePassword: 'Password (optional)', allowDownload: 'Allow download', createLink: 'Create link', close: 'Close', cancel: 'Cancel', confirm: 'Confirm',
       copyLink: 'Copy', copied: 'Copied!', linkCreated: 'Share link created',
-      revoked: 'Share link revoked', retry: 'Retry', revokeTitle: 'Revoke link',
+      copyFailed: 'Could not copy the link. Please try again.', revoked: 'Share link revoked', retry: 'Retry', revokeTitle: 'Revoke link',
       renameTitle: 'Rename', newName: 'New name', moveTitle: 'Move to folder', rootFolder: 'Root',
       deleteTitle: 'Delete', deleteConfirm: 'Move this item to trash?',
       deleteWarn: 'You can restore it from Trash later.',
@@ -103,7 +103,7 @@
       createShare: 'Buat tautan berbagi', maxDownloads: 'Maks. unduhan (opsional)',
       expireDays: 'Kadaluarsa (hari)', sharePassword: 'Kata sandi (opsional)', allowDownload: 'Izinkan unduhan', createLink: 'Buat tautan', close: 'Tutup', cancel: 'Batal', confirm: 'Konfirmasi',
       copyLink: 'Salin', copied: 'Tersalin!', linkCreated: 'Tautan berbagi dibuat',
-      revoked: 'Tautan dicabut', retry: 'Coba lagi', revokeTitle: 'Cabut tautan',
+      copyFailed: 'Tidak dapat menyalin tautan. Coba lagi.', revoked: 'Tautan dicabut', retry: 'Coba lagi', revokeTitle: 'Cabut tautan',
       renameTitle: 'Ubah nama', newName: 'Nama baru', moveTitle: 'Pindahkan ke folder', rootFolder: 'Root',
       deleteTitle: 'Hapus', deleteConfirm: 'Pindahkan item ini ke sampah?',
       deleteWarn: 'Anda dapat memulihkannya dari Sampah nanti.',
@@ -360,6 +360,39 @@
     $('#toasts').appendChild(el);
     setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .3s'; }, 2600);
     setTimeout(() => el.remove(), 3000);
+  }
+
+  async function copyText(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      try { await navigator.clipboard.writeText(text); return; } catch (_) {}
+    }
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-1000px';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    const sel = document.getSelection();
+    const prevRange = sel && sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
+    ta.select();
+    ta.setSelectionRange(0, ta.value.length);
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (_) { ok = false; }
+    document.body.removeChild(ta);
+    if (sel && prevRange) { sel.removeAllRanges(); sel.addRange(prevRange); }
+    if (!ok) throw new Error('clipboard_write_failed');
+  }
+
+  async function copyShareLink(token) {
+    const url = new URL(`/s/${token}`, window.location.origin).href;
+    try {
+      await copyText(url);
+      toast(t('copied'), 'success');
+    } catch (err) {
+      console.error('Failed to copy shared link:', err);
+      toast(t('copyFailed'), 'error');
+    }
   }
 
   let __modalClosing = null;
@@ -1471,11 +1504,7 @@
       if (copyShareBtn) {
         e.stopPropagation();
         closeAllMenus(null);
-        try {
-          const url = new URL('/s/' + copyShareBtn.dataset.token, window.location.origin).href;
-          await navigator.clipboard.writeText(url);
-          toast(t('copied'), 'success');
-        } catch (_) { toast(t('errors.generic'), 'error'); }
+        await copyShareLink(copyShareBtn.dataset.token);
         return;
       }
 
@@ -1856,12 +1885,7 @@
             <input readonly value="${esc(abs)}">
             <button class="btn btn-ghost" style="padding:6px 12px" id="copy-share">${esc(t('copyLink'))}</button>
           </div>`;
-        ov.querySelector('#copy-share').onclick = async () => {
-          try {
-            await navigator.clipboard.writeText(abs);
-            toast(t('copied'), 'success');
-          } catch (_) { toast(t('errors.generic'), 'error'); }
-        };
+        ov.querySelector('#copy-share').onclick = () => copyShareLink(data.share.token);
         toast(t('linkCreated'), 'success');
       } catch (err) { toast(err.message, 'error'); }
     };
