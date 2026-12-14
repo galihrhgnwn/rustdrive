@@ -70,4 +70,20 @@ Navigation redesign and polished interactions.
 - Consistent animations and reduced-motion support.
 - Shared Links redesigned as compact cards.
 - Copy link builds from the active origin with a clipboard fallback.
-- Revoke confirmation, loading skeletons and retry-on-error states.
+## [v0.9.0] - 2026-12-14
+
+Admin console and user management.
+
+- One-time initial administrator setup with Argon2id password hashing.
+- Role-based access control: super_admin, admin and user, enforced in backend middleware.
+- Clean migration removes legacy accounts and their physical blobs during first-time setup.
+- Admin dashboard with live statistics and interactive time-range charts.
+- User management: search, filter, sort, pagination, detail pages, edit, role change, password reset, suspend, activate, force logout and delete.
+- Session monitoring with online/idle/offline status and per-session revocation.
+- Storage overview: global usage, per-user usage, largest files and recent uploads.
+- Shared links administration: search, copy and revoke.
+- Append-only audit log with CSV export.
+- System health page with CPU, memory, disk and network metrics.
+- Security center listing failed logins and suspicious sessions.
+- Application settings: registration toggle, maintenance mode, upload limits, quotas, allowed extensions, session TTL, password policy and sharing options.
+- Administrators are redirected to the admin console automatically after login.
