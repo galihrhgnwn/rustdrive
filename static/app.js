@@ -30,6 +30,7 @@
         invalidInput: 'Please fill in all fields correctly.',
         notFound: 'The item was not found.' },
       createFolder: 'Folder name', folderCreated: 'Folder created', fileUploaded: 'Uploaded',
+      createFile: 'Create file', fileName: 'File name', fileCreated: 'File created', open: 'Open', newMenu: 'New',
       renamed: 'Renamed', moved: 'Moved', deleted: 'Deleted', copied: 'Copied',
       confirmText: 'Confirm', cancelText: 'Cancel',
       theme: 'Theme', lang: 'Language',
@@ -111,6 +112,7 @@
         invalidInput: 'Mohon isi semua kolom dengan benar.',
         notFound: 'Item tidak ditemukan.' },
       createFolder: 'Nama folder', folderCreated: 'Folder dibuat', fileUploaded: 'Terunggah',
+      createFile: 'Buat file', fileName: 'Nama file', fileCreated: 'File dibuat', open: 'Buka', newMenu: 'Baru',
       renamed: 'Nama diubah', moved: 'Dipindahkan', deleted: 'Dihapus', copied: 'Disalin',
       confirmText: 'Konfirmasi', cancelText: 'Batal',
       theme: 'Tema', lang: 'Bahasa',
@@ -326,6 +328,10 @@
     } catch (_) { return iso; }
   }
 
+  function slugify(s) {
+    return String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'folder';
+  }
+
   function avatarMark(size) {
     const u = state.user || {};
     if (u.avatar_url) {
@@ -352,6 +358,7 @@
     setTimeout(() => el.remove(), 3000);
   }
 
+  let __modalClosing = null;
   function openModal(html) {
     closeModal();
     const ov = document.createElement('div');
@@ -366,7 +373,11 @@
 
   function closeModal() {
     const ov = document.querySelector('.overlay');
-    if (ov) ov.remove();
+    if (!ov) return;
+    if (__modalClosing === ov) return;
+    __modalClosing = ov;
+    ov.classList.add('closing');
+    setTimeout(() => { ov.remove(); if (__modalClosing === ov) __modalClosing = null; }, 150);
   }
 
   function confirmModal(title, message, confirmLabel, danger) {
@@ -413,7 +424,8 @@
       const data = await api('/api/me');
       state.user = data.user;
       state.quota = { used: data.user.quota_used, total: data.user.quota_bytes };
-      await loadBrowse(null);
+      const route = await parseRoute();
+      await applyRoute(route);
     } catch (e) {
       state.user = null;
     }
@@ -521,8 +533,7 @@
           state.user = data.user;
           state.quota = { used: data.user.quota_used, total: data.user.quota_bytes };
         }
-        await loadBrowse(null);
-        render();
+        await navigateTo(await parseRoute());
       } catch (err) {
         errorEl.textContent = err.message;
       }
@@ -594,10 +605,6 @@
       </div>
       <div class="layout" id="layout">
         <aside class="sidebar" id="sidebar">
-          <div class="side-actions">
-            <button class="btn btn-primary" id="new-folder-btn">${svg('plus')} <span>${esc(t('newFolder'))}</span></button>
-            <button class="btn btn-ghost" id="upload-btn">${svg('upload')} <span>${esc(t('upload'))}</span></button>
-          </div>
           <nav class="side-nav">${navHtml}</nav>
           <div class="quota" id="quota-card">
             <div style="font-size:13px;font-weight:600">${esc(t('quotaLabel'))}</div>
@@ -613,9 +620,13 @@
       </div>
       <div class="mobile-tabs">${mobHtml}</div>
       <div class="upload-panel" id="upload-panel" style="display:none"></div>
-      <div class="mobile-actions">
-        <button class="btn btn-primary" id="mobile-new-folder-btn">${svg('plus')} ${esc(t('newFolder'))}</button>
-        <button class="btn btn-ghost" id="mobile-upload-btn">${svg('upload')} ${esc(t('upload'))}</button>
+      <div class="fab-wrap" id="fab-wrap">
+        <button class="fab" id="fab-btn" aria-label="${esc(t('newMenu'))}" aria-expanded="false">${svg('plus')}</button>
+        <div class="fab-menu" id="fab-menu" role="menu">
+          <button role="menuitem" data-fab="file">${svg('filePlus')} <span>${esc(t('createFile'))}</span></button>
+          <button role="menuitem" data-fab="folder">${svg('folder')} <span>${esc(t('newFolder'))}</span></button>
+          <button role="menuitem" data-fab="upload">${svg('upload')} <span>${esc(t('upload'))}</span></button>
+        </div>
       </div>`;
 
     $('#theme-btn').onclick = cycleTheme;
@@ -655,10 +666,32 @@
         openSettingsModal();
       }
     };
-    $('#new-folder-btn').onclick = onNewFolder;
-    $('#upload-btn').onclick = () => $('#file-input').click();
-    $('#mobile-new-folder-btn').onclick = onNewFolder;
-    $('#mobile-upload-btn').onclick = () => $('#file-input').click();
+    const fabBtn = $('#fab-btn');
+    const fabMenu = $('#fab-menu');
+    if (fabBtn) fabBtn.onclick = e => { e.stopPropagation(); toggleFab(); };
+    if (fabMenu) fabMenu.onclick = async e => {
+      const btn = e.target.closest('[data-fab]');
+      if (!btn) return;
+      e.stopPropagation();
+      const act = btn.dataset.fab;
+      closeFab();
+      if (act === 'upload') { $('#file-input').click(); return; }
+      if (act === 'folder') { onNewFolder(); return; }
+      if (act === 'file') {
+        const name = await inputModal(t('createFile'), t('fileName'));
+        if (!name) return;
+        try {
+          await api('/api/files/create', { method: 'POST', json: { name, parent_id: state.folder } });
+          await loadBrowse(state.folder);
+          render();
+          toast(t('fileCreated'), 'success');
+        } catch (err) { toast(err.message, 'error'); }
+      }
+    };
+    if (!window.__fabBound) {
+      window.__fabBound = true;
+      document.addEventListener('click', e => { if (fabOpen && !e.target.closest('#fab-wrap')) closeFab(); });
+    }
     $('#file-input').onchange = e => {
       const files = Array.from(e.target.files || []);
       e.target.value = '';
@@ -667,7 +700,6 @@
     document.querySelectorAll('[data-nav]').forEach(el => {
       el.onclick = async () => {
         try { await goNav(el.dataset.nav); } catch (e) { toast(e.message, 'error'); }
-        render();
       };
     });
 
@@ -702,24 +734,95 @@
     return renderFilesView();
   }
 
-  async function goNav(view) {
+  /* URL-based navigation: every view and folder has a real path under /app. */
+
+  async function resolveSlug(parentId, slug) {
+    const q = parentId ? `?folder_id=${parentId}` : '';
+    const data = await api('/api/browse' + q);
+    const hit = (data.items || []).find(n => n.kind === 'folder' && slugify(n.name) === slug);
+    return hit ? hit.id : null;
+  }
+
+  async function parseRoute() {
+    const p = (window.location.pathname || '').split('/').filter(Boolean);
+    if (p[0] !== 'app') return { view: 'files', folder: null };
+    if (p.length === 1) return { view: 'files', folder: null };
+    const viewMap = { recent: 'recent', favorites: 'favorites', shared: 'shares', trash: 'trash', storage: 'storage' };
+    if (p.length === 2) {
+      if (p[1] === 'files') return { view: 'files', folder: null };
+      if (viewMap[p[1]]) return { view: viewMap[p[1]] };
+      return { view: 'files', folder: null };
+    }
+    if (p[1] === 'files' && p[2] === 'folder') {
+      const segs = p.slice(3);
+      let folder = null;
+      for (const seg of segs) {
+        const m = seg.match(/^(\d+)-?/);
+        if (m) { folder = Number(m[1]); continue; }
+        const id = await resolveSlug(folder, seg);
+        if (!id) break;
+        folder = id;
+      }
+      return { view: 'files', folder };
+    }
+    return { view: 'files', folder: null };
+  }
+
+  function routeUrl(route) {
+    const viewIds = { recent: 'recent', favorites: 'favorites', shares: 'shared', trash: 'trash', storage: 'storage' };
+    if (route.view === 'files') {
+      if (!route.folder) return '/app/files';
+      const idx = (state.path || []).findIndex(p => p.id === route.folder);
+      let segs;
+      if (idx >= 0) {
+        segs = state.path.slice(0, idx + 1).map(p => `${p.id}-${slugify(p.name)}`);
+      } else {
+        segs = [
+          ...(state.path || []).map(p => `${p.id}-${slugify(p.name)}`),
+          `${route.folder}-${slugify(route.name || 'folder')}`
+        ];
+      }
+      return '/app/files/folder/' + segs.join('/');
+    }
+    return '/app/' + (viewIds[route.view] || 'files');
+  }
+
+  async function applyRoute(route) {
     closeInfoPanel();
     state.search = null;
-    if (view === 'files') { await loadBrowse(null); return; }
-    if (view === 'shares') { await loadShares(); return; }
-    if (view === 'storage') {
+    if (route.view === 'files') { await loadBrowse(route.folder); return; }
+    if (route.view === 'shares') { await loadShares(); return; }
+    if (route.view === 'storage') {
       const data = await api('/api/storage');
       state.view = 'storage';
       state.storage = data;
       return;
     }
     const urlMap = { recent: '/api/recent', favorites: '/api/favorites', trash: '/api/trash' };
-    const data = await api(urlMap[view]);
-    state.view = view;
-    state.items = (data.items || []).map(n => ({ ...n, favorite: view === 'favorites' ? true : !!n.favorite }));
+    const data = await api(urlMap[route.view]);
+    state.view = route.view;
+    state.items = (data.items || []).map(n => ({ ...n, favorite: route.view === 'favorites' ? true : !!n.favorite }));
     state.path = [];
     state.quota = state.quota;
   }
+
+  async function navigateTo(route) {
+    const url = routeUrl(route);
+    if (url !== window.location.pathname) history.pushState(null, '', url);
+    await applyRoute(route);
+    render();
+  }
+
+  async function goNav(view) {
+    if (view === 'files') return navigateTo({ view: 'files', folder: null });
+    if (view === 'storage' || view === 'shares' || view === 'recent' || view === 'favorites' || view === 'trash') {
+      return navigateTo({ view });
+    }
+  }
+
+  window.addEventListener('popstate', async () => {
+    try { const r = await parseRoute(); await applyRoute(r); render(); } catch (e) { toast(e.message, 'error'); }
+  });
 
   function renderFilesView() {
     const crumbs = state.path.map((p, i) => {
@@ -793,6 +896,7 @@
             <button class="icon-btn row-menu-btn" data-menu="${node.id}" title="${esc(t('actions'))}">${svg('more')}</button>
             <div class="row-menu" data-menu-panel="${node.id}">
               ${isFolder ? '' : `<button data-action="download" data-id="${node.id}">${svg('download')} ${esc(t('download'))}</button>`}
+              <button data-action="open" data-id="${node.id}">${svg(isFolder ? 'folderOpen' : 'fileText')} ${esc(t('open'))}</button>
               <button data-action="rename" data-id="${node.id}">${svg('pencil')} ${esc(t('rename'))}</button>
               <button data-action="move" data-id="${node.id}">${svg('folderOpen')} ${esc(t('move'))}</button>
               <button data-action="copy" data-id="${node.id}">${svg('copy')} ${esc(t('copy'))}</button>
@@ -853,6 +957,7 @@
             <button class="icon-btn row-menu-btn" data-menu="${node.id}">${svg('more')}</button>
             <div class="row-menu" data-menu-panel="${node.id}">
               ${node.kind === 'folder' ? '' : `<button data-action="download" data-id="${node.id}">${svg('download')} ${esc(t('download'))}</button>`}
+              <button data-action="open" data-id="${node.id}">${svg(node.kind === 'folder' ? 'folderOpen' : 'fileText')} ${esc(t('open'))}</button>
               <button data-action="copy" data-id="${node.id}">${svg('copy')} ${esc(t('copy'))}</button>
               ${node.kind === 'folder' ? '' : `<button data-action="share" data-id="${node.id}">${svg('link')} ${esc(t('share'))}</button>`}
               <button class="danger" data-action="delete" data-id="${node.id}">${svg('trash')} ${esc(t('delete'))}</button>
@@ -958,6 +1063,7 @@
             <button class="icon-btn row-menu-btn" data-menu="${node.id}">${svg('more')}</button>
             <div class="row-menu" data-menu-panel="${node.id}">
               ${isFolder ? '' : `<button data-action="download" data-id="${node.id}">${svg('download')} ${esc(t('download'))}</button>`}
+              <button data-action="open" data-id="${node.id}">${svg(isFolder ? 'folderOpen' : 'fileText')} ${esc(t('open'))}</button>
               <button data-action="rename" data-id="${node.id}">${svg('pencil')} ${esc(t('rename'))}</button>
               <button data-action="copy" data-id="${node.id}">${svg('copy')} ${esc(t('copy'))}</button>
               ${isFolder ? '' : `<button data-action="share" data-id="${node.id}">${svg('link')} ${esc(t('share'))}</button>`}
@@ -1090,6 +1196,7 @@
 
   function uploadOne(u) {
     const fd = new FormData();
+    if (state.folder) fd.append('parent_id', state.folder);
     fd.append('file', u.file);
     const xhr = new XMLHttpRequest();
     u.xhr = xhr;
@@ -1196,11 +1303,27 @@
     ov.querySelectorAll('.CodeMirror').forEach(cm => { cm.style.height = '220px'; });
   }
 
+  let fabOpen = false;
+  function setFab(open) {
+    fabOpen = open;
+    const b = $('#fab-btn'); const m = $('#fab-menu');
+    if (!b || !m) return;
+    b.classList.toggle('open', open);
+    b.setAttribute('aria-expanded', String(open));
+    m.classList.toggle('open', open);
+  }
+  function toggleFab() { setFab(!fabOpen); }
+  function closeFab() { setFab(false); }
+
   let menusBound = false;
 
   function closeAllMenus(except) {
     document.querySelectorAll('.row-menu.open, .profile-menu.open').forEach(m => {
-      if (m !== except) m.classList.remove('open');
+      if (m !== except) {
+        m.classList.add('closing');
+        m.classList.remove('open');
+        setTimeout(() => m.classList.remove('closing'), 130);
+      }
     });
     const pb = document.querySelector('#profile-btn');
     if (pb) pb.setAttribute('aria-expanded', 'false');
@@ -1208,6 +1331,7 @@
 
   function openDropdown(menu, anchor) {
     closeAllMenus(menu);
+    menu.classList.remove('closing');
     menu.classList.add('open');
     const r = anchor.getBoundingClientRect();
     const margin = 8;
@@ -1310,6 +1434,15 @@
         const id = Number(actionBtn.dataset.id);
         const action = actionBtn.dataset.action;
         document.querySelectorAll('.row-menu.open').forEach(m => m.classList.remove('open'));
+        if (action === 'open') {
+          const node = state.items.find(n => n.id === id);
+          if (node && node.kind === 'folder') {
+            try { await navigateTo({ view: 'files', folder: id, name: node.name }); } catch (err) { toast(err.message, 'error'); }
+          } else if (node) {
+            openFileViewer(node);
+          }
+          return;
+        }
         if (action === 'download') {
           window.location.href = `/api/nodes/${id}/download`;
         } else if (action === 'rename') await onRename(id);
@@ -1389,7 +1522,8 @@
         const id = Number(card.dataset.id);
         const kind = card.dataset.kind;
         if (kind === 'folder' && state.search === null) {
-          try { await loadBrowse(id); render(); } catch (err) { toast(err.message, 'error'); }
+          const node = state.items.find(n => n.id === id);
+          try { await navigateTo({ view: 'files', folder: id, name: node ? node.name : '' }); } catch (err) { toast(err.message, 'error'); }
         } else if (kind === 'file') {
           const node = state.items.find(n => n.id === id);
           if (node) openFileViewer(node);
@@ -1400,9 +1534,9 @@
       const row = e.target.closest('.file-row');
       if (row && row.dataset.kind === 'folder' && state.search === null) {
         const id = Number(row.dataset.id);
+        const node = state.items.find(n => n.id === id);
         try {
-          await loadBrowse(id);
-          render();
+          await navigateTo({ view: 'files', folder: id, name: node ? node.name : '' });
         } catch (err) { toast(err.message, 'error'); }
         return;
       }
@@ -1416,9 +1550,10 @@
       const crumb = e.target.closest('[data-crumb]');
       if (crumb) {
         const id = crumb.dataset.crumb === '' ? null : Number(crumb.dataset.crumb);
+        const idx = state.path.findIndex(q => q.id === id);
+        const nm = idx >= 0 ? state.path[idx].name : '';
         try {
-          await loadBrowse(id);
-          render();
+          await navigateTo({ view: 'files', folder: id, name: nm });
         } catch (err) { toast(err.message, 'error'); }
       }
 
@@ -1472,7 +1607,13 @@
   async function onSearch(q) {
     const term = q.trim();
     if (!term) {
-      if (state.search !== null) { state.search = null; try { await loadBrowse(state.folder); } catch (_) {} render(); }
+      if (state.search !== null) {
+        state.search = null;
+        try {
+          if (state.view !== 'files') { await goNav('files'); }
+          else { await loadBrowse(state.folder); render(); }
+        } catch (_) {}
+      }
       return;
     }
     const f = state.filters;
@@ -1526,6 +1667,7 @@
 
   async function uploadFile(file) {
     const fd = new FormData();
+    if (state.folder) fd.append('parent_id', state.folder);
     fd.append('file', file);
     try {
       const csrf = getCookie('csrf');
