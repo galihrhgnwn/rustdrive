@@ -1028,3 +1028,100 @@ async fn share_password_flow() {
     assert_eq!(r.status(), 200);
     assert_eq!(r.text().await.unwrap(), "secret");
 }
+
+#[tokio::test]
+async fn create_file_flow() {
+    let srv = spawn().await;
+    let c = Client::new();
+    let (_, cookies) = register(&c, &srv.base, "cfile").await;
+    let csrf = cookies.get("csrf").cloned().unwrap();
+    let cookie = cookie_header(&cookies);
+
+    // Create a folder to hold the new file.
+    let r = c
+        .post(format!("{}/api/folders", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .json(&json!({"name": "proj"}))
+        .send().await.unwrap();
+    assert_eq!(r.status(), 201);
+    let fid = r.json::<Value>().await.unwrap()["node"]["id"].as_i64().unwrap();
+
+    // Create an empty file inside the folder.
+    let r = c
+        .post(format!("{}/api/files/create", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .json(&json!({"name": "a.rs", "parent_id": fid}))
+        .send().await.unwrap();
+    assert_eq!(r.status(), 201);
+    let node = r.json::<Value>().await.unwrap();
+    let nid = node["node"]["id"].as_i64().unwrap();
+    assert_eq!(node["node"]["kind"], "file");
+    assert_eq!(node["node"]["size_bytes"], 0);
+    assert_eq!(node["node"]["parent_id"].as_i64().unwrap(), fid);
+
+    // It shows up when browsing the folder.
+    let r = c.get(format!("{}/api/browse?folder_id={fid}", srv.base))
+        .header("Cookie", &cookie).send().await.unwrap();
+    let br: Value = r.json().await.unwrap();
+    let items = br["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["name"], "a.rs");
+
+    // It can be edited like any uploaded file.
+    let r = c.put(format!("{}/api/nodes/{nid}/content", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .json(&json!({"content": "fn main() {}"}))
+        .send().await.unwrap();
+    assert_eq!(r.status(), 200);
+    let r = c.get(format!("{}/api/nodes/{nid}/content", srv.base))
+        .header("Cookie", &cookie).send().await.unwrap();
+    let v: Value = r.json().await.unwrap();
+    assert_eq!(v["content"], "fn main() {}");
+}
+
+#[tokio::test]
+async fn upload_with_parent_flow() {
+    let srv = spawn().await;
+    let c = Client::new();
+    let (_, cookies) = register(&c, &srv.base, "uppar").await;
+    let csrf = cookies.get("csrf").cloned().unwrap();
+    let cookie = cookie_header(&cookies);
+
+    let r = c
+        .post(format!("{}/api/folders", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .json(&json!({"name": "docs"}))
+        .send().await.unwrap();
+    let fid = r.json::<Value>().await.unwrap()["node"]["id"].as_i64().unwrap();
+
+    let form = reqwest::multipart::Form::new()
+        .text("parent_id", fid.to_string())
+        .part(
+            "file",
+            reqwest::multipart::Part::bytes(b"hello" .to_vec())
+                .file_name("hello.txt")
+                .mime_str("text/plain")
+                .unwrap(),
+        );
+    let r = c
+        .post(format!("{}/api/files", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .multipart(form)
+        .send().await.unwrap();
+    assert_eq!(r.status(), 201);
+    let v: Value = r.json().await.unwrap();
+    let nid = v["node"]["id"].as_i64().unwrap();
+    assert_eq!(v["node"]["parent_id"].as_i64().unwrap(), fid);
+
+    let r = c.get(format!("{}/api/browse?folder_id={fid}", srv.base))
+        .header("Cookie", &cookie).send().await.unwrap();
+    let br: Value = r.json().await.unwrap();
+    let items = br["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["id"].as_i64().unwrap(), nid);
+}
