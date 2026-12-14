@@ -20,6 +20,7 @@
       createShare: 'Create share link', maxDownloads: 'Max downloads (optional)',
       expireDays: 'Expires in (days)', sharePassword: 'Password (optional)', allowDownload: 'Allow download', createLink: 'Create link', close: 'Close', cancel: 'Cancel', confirm: 'Confirm',
       copyLink: 'Copy', copied: 'Copied!', linkCreated: 'Share link created',
+      revoked: 'Share link revoked', retry: 'Retry', revokeTitle: 'Revoke link',
       renameTitle: 'Rename', newName: 'New name', moveTitle: 'Move to folder', rootFolder: 'Root',
       deleteTitle: 'Delete', deleteConfirm: 'Move this item to trash?',
       deleteWarn: 'You can restore it from Trash later.',
@@ -102,6 +103,7 @@
       createShare: 'Buat tautan berbagi', maxDownloads: 'Maks. unduhan (opsional)',
       expireDays: 'Kadaluarsa (hari)', sharePassword: 'Kata sandi (opsional)', allowDownload: 'Izinkan unduhan', createLink: 'Buat tautan', close: 'Tutup', cancel: 'Batal', confirm: 'Konfirmasi',
       copyLink: 'Salin', copied: 'Tersalin!', linkCreated: 'Tautan berbagi dibuat',
+      revoked: 'Tautan dicabut', retry: 'Coba lagi', revokeTitle: 'Cabut tautan',
       renameTitle: 'Ubah nama', newName: 'Nama baru', moveTitle: 'Pindahkan ke folder', rootFolder: 'Root',
       deleteTitle: 'Hapus', deleteConfirm: 'Pindahkan item ini ke sampah?',
       deleteWarn: 'Anda dapat memulihkannya dari Sampah nanti.',
@@ -178,6 +180,8 @@
     path: [],          // breadcrumb [{id,name}]
     items: [],
     shares: [],
+    sharesLoading: false,
+    sharesError: null,
     view: 'files',     // files | shares
     search: null,      // active search term or null
     quota: { used: 0, total: 0 },
@@ -552,10 +556,20 @@
   }
 
   async function loadShares() {
-    const data = await api('/api/shares');
-    state.shares = data.shares || [];
     state.view = 'shares';
     state.search = null;
+    state.sharesLoading = true;
+    state.sharesError = null;
+    render();
+    try {
+      const data = await api('/api/shares');
+      state.shares = data.shares || [];
+    } catch (err) {
+      state.sharesError = err.message;
+    } finally {
+      state.sharesLoading = false;
+      render();
+    }
   }
 
   function renderApp() {
@@ -974,30 +988,52 @@
   }
 
   function renderSharesView() {
+    if (state.sharesLoading) {
+      return `
+        <div class="panel">
+          <div class="share-list">
+            ${Array.from({ length: 4 }).map(() => `
+              <div class="share-card skeleton-share">
+                <div class="share-info">
+                  <div class="sk-bar sk-name"></div>
+                  <div class="sk-bar sk-meta"></div>
+                </div>
+                <div class="sk-circ"></div>
+              </div>`).join('')}
+          </div>
+        </div>`;
+    }
+    if (state.sharesError) {
+      return `
+        <div class="panel">
+          <div class="empty">
+            <div class="big">${svg('triangleAlert')}</div>
+            <h3>${esc(state.sharesError)}</h3>
+            <button class="btn btn-primary" id="retry-shares">${esc(t('retry'))}</button>
+          </div>
+        </div>`;
+    }
     if (!state.shares.length) {
       return `<div class="panel"><div class="empty"><div class="big">${svg('link')}</div><h3>${esc(t('noShares'))}</h3><p>${esc(t('noSharesHint'))}</p></div></div>`;
     }
-    const rows = state.shares.map(sh => {
+    const cards = state.shares.map(sh => {
       const left = sh.max_downloads == null ? '∞' : Math.max(0, sh.max_downloads - sh.download_count);
       const expire = sh.expires_at ? formatDate(sh.expires_at) : '—';
+      const meta = `${sh.download_count} / ${left} · ${esc(expire)}${sh.has_password ? ` · ${svg('key')}` : ''}${!sh.allow_download ? ` · ${svg('circleX')}` : ''}`;
       return `
-        <div class="share-row">
-          <div class="share-name">${esc(sh.file_name)}</div>
-          <div class="share-url"><a href="${esc(sh.url)}" target="_blank" rel="noopener">${esc(sh.url)}</a></div>
-          <div class="share-meta">${sh.download_count} / ${left} · ${esc(expire)}${sh.has_password ? ` · ${svg('key')}` : ''}${!sh.allow_download ? ` · ${svg('circleX')}` : ''}</div>
-          <div class="share-actions">
-            <button class="btn btn-ghost" style="padding:7px 12px;font-size:13px" data-copy="${esc(sh.url)}">${esc(t('copyLink'))}</button>
-            <button class="btn btn-danger" style="padding:7px 12px;font-size:13px" data-revoke="${esc(sh.token)}">${esc(t('revoke'))}</button>
+        <div class="share-card">
+          <div class="share-info">
+            <div class="share-name">${esc(sh.file_name)}</div>
+            <div class="share-meta">${meta}</div>
+          </div>
+          <button class="row-menu-btn icon-btn" data-menu="share-${esc(sh.token)}" aria-label="${esc(t('actions'))}" aria-haspopup="true" aria-expanded="false">${svg('more')}</button>
+          <div class="row-menu" data-menu-panel="share-${esc(sh.token)}" role="menu">
+            <button role="menuitem" data-action="copy-share" data-token="${esc(sh.token)}">${svg('copy')} ${esc(t('copyLink'))}</button>
+            <button role="menuitem" class="danger" data-action="revoke-share" data-token="${esc(sh.token)}">${svg('x')} ${esc(t('revoke'))}</button>
           </div>
         </div>`;
     }).join('');
-    return `
-      <div class="panel">
-        <div class="table-head shares-head">
-          <div>${esc(t('name'))}</div><div>${esc(t('share'))}</div><div>${esc(t('actions'))}</div><div></div>
-        </div>
-        ${rows}
-      </div>`;
+    return `<div class="panel"><div class="share-list">${cards}</div></div>`;
   }
 
   /* File information side panel. */
@@ -1417,6 +1453,9 @@
     };
 
     $('#main').onclick = async e => {
+      const retrySharesBtn = e.target.closest('#retry-shares');
+      if (retrySharesBtn) { e.stopPropagation(); await loadShares(); return; }
+
       const menuBtn = e.target.closest('.row-menu-btn');
       if (menuBtn) {
         e.stopPropagation();
@@ -1425,6 +1464,32 @@
         if (!panel) return;
         if (!panel.classList.contains('open')) openDropdown(panel, menuBtn);
         else closeAllMenus(null);
+        return;
+      }
+
+      const copyShareBtn = e.target.closest('[data-action="copy-share"]');
+      if (copyShareBtn) {
+        e.stopPropagation();
+        closeAllMenus(null);
+        try {
+          const url = new URL('/s/' + copyShareBtn.dataset.token, window.location.origin).href;
+          await navigator.clipboard.writeText(url);
+          toast(t('copied'), 'success');
+        } catch (_) { toast(t('errors.generic'), 'error'); }
+        return;
+      }
+
+      const revokeShareBtn = e.target.closest('[data-action="revoke-share"]');
+      if (revokeShareBtn) {
+        e.stopPropagation();
+        closeAllMenus(null);
+        const ok = await confirmModal(t('revokeTitle'), t('revokeConfirm'), t('revoke'), true);
+        if (!ok) return;
+        try {
+          await api('/api/shares/' + revokeShareBtn.dataset.token, { method: 'DELETE' });
+          await loadShares();
+          toast(t('revoked'), 'success');
+        } catch (err) { toast(err.message, 'error'); }
         return;
       }
 
@@ -1557,26 +1622,6 @@
         } catch (err) { toast(err.message, 'error'); }
       }
 
-      const copyBtn = e.target.closest('[data-copy]');
-      if (copyBtn) {
-        try {
-          const url = new URL(copyBtn.dataset.copy, window.location.origin).href;
-          await navigator.clipboard.writeText(url);
-          toast(t('copied'), 'success');
-        } catch (_) { toast(t('errors.generic'), 'error'); }
-      }
-
-      const revokeBtn = e.target.closest('[data-revoke]');
-      if (revokeBtn) {
-        const ok = await confirmModal(t('deleteTitle'), t('revokeConfirm'), t('revoke'), true);
-        if (!ok) return;
-        try {
-          await api('/api/shares/' + revokeBtn.dataset.revoke, { method: 'DELETE' });
-          await loadShares();
-          render();
-          toast(t('deleted'), 'success');
-        } catch (err) { toast(err.message, 'error'); }
-      }
     };
 
     // The info panel lives outside #main; delegate its action buttons here too.
@@ -1803,16 +1848,16 @@
       try {
         const data = await api(`/api/nodes/${id}/share`, { method: 'POST', json: body });
         const url = data.share.url;
+        const abs = new URL(url, window.location.origin).href;
         const prot = data.share.has_password ? `<div style="font-size:12.5px;color:var(--text-dim);margin-bottom:6px;display:flex;align-items:center;gap:6px">${svg('key')} ${esc(t('sharePassword'))}</div>` : '';
         ov.querySelector('#share-result-box').innerHTML = `
           <div class="share-result">
             ${prot}
-            <input readonly value="${esc(url)}">
+            <input readonly value="${esc(abs)}">
             <button class="btn btn-ghost" style="padding:6px 12px" id="copy-share">${esc(t('copyLink'))}</button>
           </div>`;
         ov.querySelector('#copy-share').onclick = async () => {
           try {
-            const abs = new URL(url, window.location.origin).href;
             await navigator.clipboard.writeText(abs);
             toast(t('copied'), 'success');
           } catch (_) { toast(t('errors.generic'), 'error'); }
