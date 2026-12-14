@@ -16,6 +16,7 @@ pub mod config;
 pub mod error;
 pub mod files;
 pub mod http_util;
+pub mod library;
 pub mod models;
 pub mod ratelimit;
 pub mod security;
@@ -75,6 +76,16 @@ pub fn build_app(state: AppState) -> Router {
         .route("/api/nodes/{id}", patch(files::patch_node).delete(files::delete_node))
         .route("/api/nodes/{id}/content", get(editor::read_content).put(editor::write_content))
         .route("/api/nodes/{id}/media", get(editor::media_preview))
+        .route("/api/trash", get(library::list_trash))
+        .route("/api/trash/empty", post(library::empty_trash))
+        .route("/api/nodes/{id}/restore", post(library::restore))
+        .route("/api/nodes/{id}/purge", post(library::permanent_delete))
+        .route("/api/favorites", get(library::list_favorites))
+        .route("/api/nodes/{id}/favorite", post(library::add_favorite).delete(library::remove_favorite))
+        .route("/api/recent", get(library::list_recent))
+        .route("/api/nodes/{id}/versions", get(library::list_versions))
+        .route("/api/nodes/{id}/versions/{vid}", get(library::version_content).post(library::restore_version))
+        .route("/api/storage", get(library::storage_stats))
         .route("/api/nodes/{id}/download", get(files::download))
         .route("/api/nodes/{id}/copy", post(files::copy_node))
         .route("/api/nodes/{id}/share", post(share::create))
@@ -82,7 +93,7 @@ pub fn build_app(state: AppState) -> Router {
         .route("/api/shares/{token}", delete(share::revoke))
         .route("/s/{token}", get(share::page))
         .route("/s/{token}/info", get(share::info))
-        .route("/s/{token}/download", get(share::download))
+        .route("/s/{token}/download", get(share::download).post(share::download_protected))
         .fallback(get(api_404))
         .layer(DefaultBodyLimit::max(max_body))
         .with_state(state)

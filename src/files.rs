@@ -5,7 +5,7 @@ use axum::Json;
 use chrono::Utc;
 use serde::Deserialize;
 use serde_json::json;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use tokio::io::AsyncWriteExt;
 use tokio_util::io::ReaderStream;
@@ -17,7 +17,7 @@ use crate::models::{Node, NodeDto};
 use crate::security::{sanitize_filename, valid_name};
 use crate::state::AppState;
 
-async fn owned_node(state: &AppState, user_id: i64, id: i64) -> ApiResult<Node> {
+pub(crate) async fn owned_node(state: &AppState, user_id: i64, id: i64) -> ApiResult<Node> {
     let node: Node = sqlx::query_as("SELECT * FROM nodes WHERE id = ?")
         .bind(id)
         .fetch_optional(&state.pool)
@@ -33,6 +33,9 @@ async fn ensure_folder(state: &AppState, user_id: i64, id: i64) -> ApiResult<()>
     let node = owned_node(state, user_id, id).await?;
     if node.kind != "folder" {
         return Err(ApiError::bad_request("target is not a folder"));
+    }
+    if node.deleted_at.is_some() {
+        return Err(ApiError::bad_request("target folder is in trash"));
     }
     Ok(())
 }
@@ -212,18 +215,34 @@ pub async fn browse(
         ensure_folder(&state, session.user.id, f).await?;
     }
     let items: Vec<Node> = if let Some(f) = folder {
-        sqlx::query_as("SELECT * FROM nodes WHERE user_id = ? AND parent_id = ? ORDER BY kind DESC, name COLLATE NOCASE ASC")
+        sqlx::query_as("SELECT * FROM nodes WHERE user_id = ? AND parent_id = ? AND deleted_at IS NULL ORDER BY kind DESC, name COLLATE NOCASE ASC")
             .bind(session.user.id)
             .bind(f)
             .fetch_all(&state.pool)
             .await?
     } else {
-        sqlx::query_as("SELECT * FROM nodes WHERE user_id = ? AND parent_id IS NULL ORDER BY kind DESC, name COLLATE NOCASE ASC")
+        sqlx::query_as("SELECT * FROM nodes WHERE user_id = ? AND parent_id IS NULL AND deleted_at IS NULL ORDER BY kind DESC, name COLLATE NOCASE ASC")
             .bind(session.user.id)
             .fetch_all(&state.pool)
             .await?
     };
     let items: Vec<NodeDto> = items.into_iter().map(Into::into).collect();
+
+    // Attach favorite flags so the UI can render star states without an extra request.
+    let fav_ids: Vec<i64> = sqlx::query_scalar("SELECT node_id FROM favorites WHERE user_id = ?")
+        .bind(session.user.id)
+        .fetch_all(&state.pool)
+        .await?;
+    let fav_set: HashSet<i64> = fav_ids.into_iter().collect();
+    let items: Vec<serde_json::Value> = items
+        .into_iter()
+        .map(|d| {
+            let mut v = serde_json::to_value(d).unwrap_or_default();
+            let id = v["id"].as_i64().unwrap_or(-1);
+            v["favorite"] = json!(fav_set.contains(&id));
+            v
+        })
+        .collect();
 
     // Build the breadcrumb path.
     let mut path = Vec::new();
@@ -256,9 +275,19 @@ pub async fn browse(
     })).into_response())
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 pub struct SearchQuery {
-    q: String,
+    q: Option<String>,
+    ext: Option<String>,
+    #[serde(rename = "type")]
+    ftype: Option<String>,
+    min_size: Option<i64>,
+    max_size: Option<i64>,
+    after: Option<i64>,
+    before: Option<i64>,
+    sort: Option<String>,
+    order: Option<String>,
+    in_content: Option<bool>,
 }
 
 pub async fn search(
@@ -267,18 +296,80 @@ pub async fn search(
     Query(q): Query<SearchQuery>,
 ) -> ApiResult<Response> {
     let session = require_auth(&state, &headers).await?;
-    let term = q.q.trim();
-    if term.is_empty() || term.len() > 100 {
-        return Err(ApiError::bad_request("search term must be 1-100 characters"));
+    let term = q.q.as_deref().unwrap_or("").trim();
+    if term.len() > 100 {
+        return Err(ApiError::bad_request("search term must be at most 100 characters"));
     }
-    let items: Vec<Node> = sqlx::query_as(
-        "SELECT * FROM nodes WHERE user_id = ? AND kind = 'file' AND name LIKE '%' || ? || '%' COLLATE NOCASE \n         ORDER BY updated_at DESC LIMIT 100",
+    let mut rows: Vec<Node> = sqlx::query_as(
+        "SELECT * FROM nodes WHERE user_id = ? AND kind = 'file' AND deleted_at IS NULL \n         ORDER BY updated_at DESC LIMIT 2000",
     )
     .bind(session.user.id)
-    .bind(term)
     .fetch_all(&state.pool)
     .await?;
-    let items: Vec<NodeDto> = items.into_iter().map(Into::into).collect();
+
+    if !term.is_empty() {
+        let lq = term.to_lowercase();
+        rows.retain(|n| n.name.to_lowercase().contains(&lq));
+    }
+    if let Some(ext) = q.ext.as_deref().map(str::trim).filter(|e| !e.is_empty()) {
+        let e = ext.trim_start_matches('.').to_lowercase();
+        rows.retain(|n| {
+            n.name.rsplit('.').next().map(|x| x.eq_ignore_ascii_case(&e)).unwrap_or(false)
+        });
+    }
+    if let Some(cat) = q.ftype.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+        rows.retain(|n| crate::library::categorize(&n.name, n.mime_type.as_deref()) == cat);
+    }
+    if let Some(mn) = q.min_size {
+        rows.retain(|n| n.size_bytes >= mn);
+    }
+    if let Some(mx) = q.max_size {
+        rows.retain(|n| n.size_bytes <= mx);
+    }
+    if let Some(a) = q.after {
+        rows.retain(|n| n.updated_at >= a);
+    }
+    if let Some(b) = q.before {
+        rows.retain(|n| n.updated_at <= b);
+    }
+
+    // Optional content search: bounded to 50 files at most 512 KB each.
+    if q.in_content.unwrap_or(false) {
+        let mut hits: Vec<Node> = Vec::new();
+        let needle = term.to_lowercase();
+        for n in &rows {
+            if hits.len() >= 50 {
+                break;
+            }
+            if n.size_bytes > 512 * 1024 {
+                continue;
+            }
+            let Some(stored) = n.stored_name.as_deref() else { continue };
+            let Ok(bytes) = tokio::fs::read(state.file_path(stored)).await else { continue };
+            if bytes.iter().take(8192).any(|&b| b == 0) {
+                continue;
+            }
+            let Ok(text) = String::from_utf8(bytes) else { continue };
+            if needle.is_empty() || text.to_lowercase().contains(&needle) {
+                hits.push(n.clone());
+            }
+        }
+        rows = hits;
+    }
+
+    let sort_field = q.sort.as_deref().unwrap_or("updated");
+    let desc = q.order.as_deref().map(|o| o.eq_ignore_ascii_case("desc")).unwrap_or(true);
+    match sort_field {
+        "name" => rows.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase())),
+        "size" => rows.sort_by_key(|n| n.size_bytes),
+        _ => rows.sort_by_key(|n| n.updated_at),
+    }
+    if desc {
+        rows.reverse();
+    }
+    rows.truncate(200);
+
+    let items: Vec<NodeDto> = rows.into_iter().map(Into::into).collect();
     Ok(Json(json!({ "items": items })).into_response())
 }
 
@@ -298,6 +389,9 @@ pub async fn patch_node(
     let session = require_auth(&state, &headers).await?;
     check_csrf(&headers, &session)?;
     let node = owned_node(&state, session.user.id, id).await?;
+    if node.deleted_at.is_some() {
+        return Err(ApiError::bad_request("node is in trash"));
+    }
 
     let mut new_name = node.name.clone();
     let mut new_parent = node.parent_id;
@@ -333,7 +427,7 @@ pub async fn patch_node(
     Ok(Json(json!({ "node": dto })).into_response())
 }
 
-async fn collect_subtree_files(state: &AppState, user_id: i64, root: i64) -> ApiResult<Vec<Node>> {
+pub(crate) async fn collect_subtree_files(state: &AppState, user_id: i64, root: i64) -> ApiResult<Vec<Node>> {
     // Ordered by depth so the parent mapping is computed level by level.
     let rows: Vec<Node> = sqlx::query_as(
         "WITH RECURSIVE sub(id) AS (\n            SELECT id FROM nodes WHERE id = ? AND user_id = ?\n            UNION ALL\n            SELECT n.id FROM nodes n JOIN sub s ON n.parent_id = s.id\n            WHERE n.user_id = ?\n         )\n         SELECT * FROM nodes WHERE id IN (SELECT id FROM sub) ORDER BY id",
@@ -354,29 +448,23 @@ pub async fn delete_node(
     let session = require_auth(&state, &headers).await?;
     check_csrf(&headers, &session)?;
     let node = owned_node(&state, session.user.id, id).await?;
-    let files = collect_subtree_files(&state, session.user.id, node.id).await?;
-
-    // Remove stored blobs.
-    for f in &files {
-        if let Some(stored) = &f.stored_name {
-            let _ = tokio::fs::remove_file(state.file_path(stored)).await;
-        }
+    if node.deleted_at.is_some() {
+        return Err(ApiError::bad_request("node is already in trash"));
     }
-    let total_bytes: i64 = files.iter().map(|f| f.size_bytes).sum();
-
-    sqlx::query("DELETE FROM nodes WHERE id = ? AND user_id = ?")
-        .bind(node.id)
-        .bind(session.user.id)
-        .execute(&state.pool)
-        .await?;
-    if total_bytes > 0 {
-        sqlx::query("UPDATE users SET quota_used = MAX(0, quota_used - ?) WHERE id = ?")
-            .bind(total_bytes)
-            .bind(session.user.id)
-            .execute(&state.pool)
-            .await?;
-    }
-    Ok(Json(json!({ "deleted": files.len() })).into_response())
+    // Soft-delete the whole subtree so it can be restored from Trash.
+    let now = Utc::now().timestamp();
+    let affected = sqlx::query(
+        "WITH RECURSIVE sub(id) AS (\n            SELECT id FROM nodes WHERE id = ? AND user_id = ?\n            UNION ALL\n            SELECT n.id FROM nodes n JOIN sub s ON n.parent_id = s.id\n            WHERE n.user_id = ?\n         )\n         UPDATE nodes SET deleted_at = ?, updated_at = ?\n         WHERE id IN (SELECT id FROM sub)",
+    )
+    .bind(node.id)
+    .bind(session.user.id)
+    .bind(session.user.id)
+    .bind(now)
+    .bind(now)
+    .execute(&state.pool)
+    .await?
+    .rows_affected();
+    Ok(Json(json!({ "deleted": affected })).into_response())
 }
 
 pub async fn download(
@@ -386,6 +474,9 @@ pub async fn download(
 ) -> ApiResult<Response> {
     let session = require_auth(&state, &headers).await?;
     let node = owned_node(&state, session.user.id, id).await?;
+    if node.deleted_at.is_some() {
+        return Err(ApiError::not_found("node not found"));
+    }
     if node.kind != "file" {
         return Err(ApiError::bad_request("folders cannot be downloaded"));
     }
@@ -418,6 +509,9 @@ pub async fn copy_node(
     let session = require_auth(&state, &headers).await?;
     check_csrf(&headers, &session)?;
     let node = owned_node(&state, session.user.id, id).await?;
+    if node.deleted_at.is_some() {
+        return Err(ApiError::bad_request("node is in trash"));
+    }
 
     // Compute how much storage the copy will consume and reject it upfront if it
     // would push the user over their quota.

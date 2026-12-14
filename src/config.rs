@@ -9,6 +9,7 @@ pub struct Config {
     pub max_upload_bytes: u64,
     pub cookie_secure: bool,
     pub session_ttl_hours: i64,
+    pub trash_retention_days: i64,
 }
 
 impl Config {
@@ -34,6 +35,10 @@ impl Config {
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(24 * 30);
+        let trash_retention_days: i64 = env::var("RUSTDRIVE_TRASH_RETENTION_DAYS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(30);
         Self {
             port,
             data_dir,
@@ -41,6 +46,7 @@ impl Config {
             max_upload_bytes: max_upload_mb * 1024 * 1024,
             cookie_secure,
             session_ttl_hours,
+            trash_retention_days,
         }
     }
 }

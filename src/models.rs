@@ -53,6 +53,7 @@ pub struct Node {
     pub mime_type: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
+    pub deleted_at: Option<i64>,
 }
 
 #[derive(Serialize, Clone)]
@@ -65,6 +66,7 @@ pub struct NodeDto {
     pub mime_type: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+    pub deleted_at: Option<String>,
 }
 
 impl From<Node> for NodeDto {
@@ -78,6 +80,7 @@ impl From<Node> for NodeDto {
             mime_type: n.mime_type,
             created_at: iso(n.created_at),
             updated_at: iso(n.updated_at),
+            deleted_at: n.deleted_at.map(iso),
         }
     }
 }
@@ -105,6 +108,8 @@ pub struct ShareRow {
     pub file_name: String,
     pub size_bytes: i64,
     pub stored_name: String,
+    pub password_hash: Option<String>,
+    pub allow_download: i64,
 }
 
 #[derive(Serialize)]
@@ -119,6 +124,8 @@ pub struct ShareDto {
     pub created_at: String,
     pub file_name: String,
     pub size_bytes: i64,
+    pub has_password: bool,
+    pub allow_download: bool,
 }
 
 impl From<ShareRow> for ShareDto {
@@ -134,6 +141,8 @@ impl From<ShareRow> for ShareDto {
             created_at: iso(s.created_at),
             file_name: s.file_name,
             size_bytes: s.size_bytes,
+            has_password: s.password_hash.is_some(),
+            allow_download: s.allow_download != 0,
         }
     }
 }

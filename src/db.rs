@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool};
 
-const SCHEMA: [&str; 6] = [
+const SCHEMA: [&str; 9] = [
     "CREATE TABLE IF NOT EXISTS users (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         username TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -31,7 +31,8 @@ const SCHEMA: [&str; 6] = [
         size_bytes INTEGER NOT NULL DEFAULT 0,
         mime_type TEXT,
         created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
+        updated_at INTEGER NOT NULL,
+        deleted_at INTEGER
     )",
     "CREATE INDEX IF NOT EXISTS idx_nodes_user_parent ON nodes(user_id, parent_id)",
     "CREATE TABLE IF NOT EXISTS shares (
@@ -41,8 +42,32 @@ const SCHEMA: [&str; 6] = [
         max_downloads INTEGER,
         download_count INTEGER NOT NULL DEFAULT 0,
         expires_at INTEGER,
-        created_at INTEGER NOT NULL
+        created_at INTEGER NOT NULL,
+        password_hash TEXT,
+        allow_download INTEGER NOT NULL DEFAULT 1
     )",
+    "CREATE TABLE IF NOT EXISTS favorites (
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        node_id INTEGER NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, node_id)
+    )",
+    "CREATE TABLE IF NOT EXISTS recent (
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        node_id INTEGER NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+        opened_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, node_id)
+    )",
+    "CREATE TABLE IF NOT EXISTS versions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        node_id INTEGER NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+        version_number INTEGER NOT NULL,
+        stored_name TEXT NOT NULL,
+        size_bytes INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        UNIQUE (node_id, version_number)
+    )",
+    "CREATE INDEX IF NOT EXISTS idx_versions_node ON versions(node_id)",
 ];
 
 pub async fn init_pool(data_dir: &Path) -> anyhow::Result<SqlitePool> {
@@ -57,8 +82,18 @@ pub async fn init_pool(data_dir: &Path) -> anyhow::Result<SqlitePool> {
     for stmt in SCHEMA {
         sqlx::query(stmt).execute(&pool).await?;
     }
-    // Migration for databases created before avatar support.
-    let _ = sqlx::query("ALTER TABLE users ADD COLUMN avatar TEXT")
+    // Idempotent migrations for databases created before these features.
+    for stmt in [
+        "ALTER TABLE users ADD COLUMN avatar TEXT",
+        "ALTER TABLE nodes ADD COLUMN deleted_at INTEGER",
+        "ALTER TABLE shares ADD COLUMN password_hash TEXT",
+        "ALTER TABLE shares ADD COLUMN allow_download INTEGER NOT NULL DEFAULT 1",
+    ] {
+        let _ = sqlx::query(stmt).execute(&pool).await;
+    }
+    // Create after migrations, so pre-existing databases that lack the column
+    // still get the index created successfully.
+    let _ = sqlx::query("CREATE INDEX IF NOT EXISTS idx_nodes_deleted ON nodes(user_id, deleted_at)")
         .execute(&pool)
         .await;
     Ok(pool)

@@ -4,6 +4,8 @@
 // For editing, an optional `base_sha256` is verified against the current blob
 // before writing: if the file changed on disk since it was opened, the write
 // is rejected with 409 so the client can ask the user how to proceed.
+// Saving snapshots the previous content into the `versions` table (kept to a
+// bounded number per file) so the version history / diff viewer can work.
 
 use axum::extract::{Path, State};
 use axum::http::{header, HeaderMap, StatusCode};
@@ -23,13 +25,15 @@ use crate::state::AppState;
 /// Largest file the editor is willing to load or save.
 pub const MAX_EDIT_BYTES: i64 = 2 * 1024 * 1024;
 
+const MAX_VERSIONS_KEPT: i64 = 20;
+
 async fn owned_file_node(state: &AppState, user_id: i64, id: i64) -> ApiResult<Node> {
     let node: Node = sqlx::query_as("SELECT * FROM nodes WHERE id = ?")
         .bind(id)
         .fetch_optional(&state.pool)
         .await?
         .ok_or_else(|| ApiError::not_found("node not found"))?;
-    if node.user_id != user_id || node.kind != "file" {
+    if node.user_id != user_id || node.kind != "file" || node.deleted_at.is_some() {
         return Err(ApiError::not_found("node not found"));
     }
     Ok(node)
@@ -39,6 +43,62 @@ fn sha256_hex(bytes: &[u8]) -> String {
     let mut h = Sha256::new();
     h.update(bytes);
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Snapshot the current bytes of a file as a new version. Empty files are not
+/// snapshot (nothing worth keeping). Old versions beyond the cap are pruned.
+pub(crate) async fn snapshot_version(state: &AppState, node: &Node, bytes: &[u8]) -> ApiResult<()> {
+    if bytes.is_empty() {
+        return Ok(());
+    }
+    tokio::fs::create_dir_all(&state.versions_dir).await?;
+    let stored = random_hex(16);
+    tokio::fs::write(state.version_path(&stored), bytes).await?;
+    let next: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(MAX(version_number), 0) + 1 FROM versions WHERE node_id = ?",
+    )
+    .bind(node.id)
+    .fetch_one(&state.pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO versions (node_id, version_number, stored_name, size_bytes, created_at) VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(node.id)
+    .bind(next)
+    .bind(&stored)
+    .bind(bytes.len() as i64)
+    .bind(Utc::now().timestamp())
+    .execute(&state.pool)
+    .await?;
+    let old: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT id, stored_name FROM versions WHERE node_id = ? ORDER BY version_number DESC LIMIT ? OFFSET ?",
+    )
+    .bind(node.id)
+    .bind(MAX_VERSIONS_KEPT)
+    .bind(MAX_VERSIONS_KEPT)
+    .fetch_all(&state.pool)
+    .await?;
+    for (id, s) in old {
+        let _ = tokio::fs::remove_file(state.version_path(&s)).await;
+        let _ = sqlx::query("DELETE FROM versions WHERE id = ?")
+            .bind(id)
+            .execute(&state.pool)
+            .await;
+    }
+    Ok(())
+}
+
+/// Record that a file was opened (used by the Recent view).
+pub(crate) async fn record_recent(state: &AppState, user_id: i64, node_id: i64) -> ApiResult<()> {
+    sqlx::query(
+        "INSERT INTO recent (user_id, node_id, opened_at) VALUES (?, ?, ?) \n         ON CONFLICT(user_id, node_id) DO UPDATE SET opened_at = excluded.opened_at",
+    )
+    .bind(user_id)
+    .bind(node_id)
+    .bind(Utc::now().timestamp())
+    .execute(&state.pool)
+    .await?;
+    Ok(())
 }
 
 pub async fn read_content(
@@ -69,6 +129,8 @@ pub async fn read_content(
     }
     let content = String::from_utf8(bytes)
         .map_err(|_| ApiError::bad_request("file is not valid UTF-8 text"))?;
+
+    record_recent(&state, session.user.id, node.id).await?;
 
     Ok(Json(json!({
         "content": content,
@@ -135,6 +197,9 @@ pub async fn write_content(
         }
     }
 
+    // Snapshot the current content before overwriting (bounded version history).
+    snapshot_version(&state, &node, &old_bytes).await?;
+
     // Atomic replace: write a temp file first, then rename over the blob.
     let tmp_path = state
         .data_dir
@@ -168,7 +233,7 @@ pub async fn write_content(
 
 /// Stream a file inline (no Content-Disposition) for image/PDF/video/audio
 /// previews inside the app. It requires authentication and ownership, same as
-/// every other node endpoint.
+/// every other node endpoint. Opening a file also records it in Recent.
 pub async fn media_preview(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -186,5 +251,6 @@ pub async fn media_preview(
     resp.headers_mut().insert(header::CONTENT_TYPE, mime.parse().unwrap());
     resp.headers_mut().insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
     resp.headers_mut().insert(header::CACHE_CONTROL, "private, max-age=3600".parse().unwrap());
+    record_recent(&state, session.user.id, node.id).await?;
     Ok(resp)
 }
