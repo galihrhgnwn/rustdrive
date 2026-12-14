@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  /* ============ i18n ============ */
+  /* Interface strings for English and Indonesian. */
   const I18N = {
     en: {
       appName: 'RustDrive', signIn: 'Sign in', signUp: 'Create account',
@@ -11,17 +11,19 @@
       authSubUp: 'Create an account to start storing files.',
       logout: 'Log out', upload: 'Upload file', newFolder: 'New folder',
       myFiles: 'My Files', shares: 'Shared links', searchPlaceholder: 'Search files...',
+      home: 'Home', listView: 'List', gridView: 'Grid',
       name: 'Name', size: 'Size', modified: 'Modified', actions: '',
       empty: 'This folder is empty.', emptyHint: 'Upload a file or create a folder to get started.',
       searchEmpty: 'No files match your search.',
       download: 'Download', rename: 'Rename', move: 'Move to...', copy: 'Copy', delete: 'Delete', share: 'Share link',
       revoke: 'Revoke', noShares: 'No share links yet.', noSharesHint: 'Open a file menu and select “Share link”.',
       createShare: 'Create share link', maxDownloads: 'Max downloads (optional)',
-      expireDays: 'Expires in (days)', createLink: 'Create link', close: 'Close', cancel: 'Cancel', confirm: 'Confirm',
+      expireDays: 'Expires in (days)', sharePassword: 'Password (optional)', allowDownload: 'Allow download', createLink: 'Create link', close: 'Close', cancel: 'Cancel', confirm: 'Confirm',
       copyLink: 'Copy', copied: 'Copied!', linkCreated: 'Share link created',
       renameTitle: 'Rename', newName: 'New name', moveTitle: 'Move to folder', rootFolder: 'Root',
-      deleteTitle: 'Delete', deleteConfirm: 'Are you sure you want to delete this? This permanently removes the item and its contents.',
-      deleteWarn: 'This cannot be undone.',
+      deleteTitle: 'Delete', deleteConfirm: 'Move this item to trash?',
+      deleteWarn: 'You can restore it from Trash later.',
+      revokeConfirm: 'Revoke this share link? It will stop working immediately.',
       quotaLabel: 'Storage used', of: 'of', free: 'free',
       errors: { generic: 'Something went wrong. Please try again.',
         unauthorized: 'Your session has expired. Please sign in again.',
@@ -64,6 +66,23 @@
       discard: 'Discard', keepEditing: 'Keep editing',
       noFolder: 'This folder is empty.',
       uploadFailed: 'Upload failed',
+      recent: 'Recent', favorites: 'Favorites', trash: 'Trash', storage: 'Storage',
+      toggleView: 'Switch view', uploads: 'Uploads', info: 'Info', versions: 'Version history',
+      restore: 'Restore', purge: 'Delete forever', emptyTrash: 'Empty trash',
+      trashEmpty: 'Trash is empty.', recentEmpty: 'No recent files yet.', favEmpty: 'No favorites yet.',
+      fav: 'Add to favorites', unfav: 'Remove from favorites',
+      location: 'Location', owner: 'Owner', created: 'Created', folderType: 'Folder', deleted: 'Deleted',
+      diffTitle: 'Compare versions', restoreConfirm: 'Restore this version? The current file will be preserved as a new version.',
+      restored: 'Version restored', purgeConfirm: 'Permanently delete this item? This cannot be undone.',
+      purged: 'Deleted permanently', emptyTrashConfirm: 'Permanently delete everything in trash?',
+      collapseSidebar: 'Collapse sidebar', typeAll: 'All types', contentSearch: 'Search inside file contents',
+      clearFilters: 'Reset filters', sortName: 'Name', sortSize: 'Size', orderDesc: 'Modified',
+      minSize: 'Min size', maxSize: 'Max size',
+      catCode: 'Code', catImages: 'Images', catVideos: 'Videos', catAudio: 'Audio',
+      catDocs: 'Documents', catArchives: 'Archives', catOther: 'Other',
+      filesCount: 'files', foldersCount: 'folders', uploadPanel: 'Uploads',
+      cancel: 'Cancel', retry: 'Retry', uploading: 'Uploading', done: 'Done', failed: 'Failed',
+      compare: 'Compare', current: 'Current version', noVersions: 'No saved versions yet. Save the file to create version history.',
     },
     id: {
       appName: 'RustDrive', signIn: 'Masuk', signUp: 'Buat akun',
@@ -73,17 +92,19 @@
       authSubUp: 'Buat akun untuk mulai menyimpan file.',
       logout: 'Keluar', upload: 'Unggah file', newFolder: 'Folder baru',
       myFiles: 'File Saya', shares: 'Tautan dibagikan', searchPlaceholder: 'Cari file...',
+      home: 'Beranda', listView: 'Daftar', gridView: 'Grid',
       name: 'Nama', size: 'Ukuran', modified: 'Diubah', actions: '',
       empty: 'Folder ini kosong.', emptyHint: 'Unggah file atau buat folder untuk memulai.',
       searchEmpty: 'Tidak ada file yang cocok dengan pencarian Anda.',
       download: 'Unduh', rename: 'Ubah nama', move: 'Pindahkan ke...', copy: 'Salin', delete: 'Hapus', share: 'Bagikan tautan',
       revoke: 'Cabut', noShares: 'Belum ada tautan dibagikan.', noSharesHint: 'Buka menu file dan pilih “Bagikan tautan”.',
       createShare: 'Buat tautan berbagi', maxDownloads: 'Maks. unduhan (opsional)',
-      expireDays: 'Kadaluarsa (hari)', createLink: 'Buat tautan', close: 'Tutup', cancel: 'Batal', confirm: 'Konfirmasi',
+      expireDays: 'Kadaluarsa (hari)', sharePassword: 'Kata sandi (opsional)', allowDownload: 'Izinkan unduhan', createLink: 'Buat tautan', close: 'Tutup', cancel: 'Batal', confirm: 'Konfirmasi',
       copyLink: 'Salin', copied: 'Tersalin!', linkCreated: 'Tautan berbagi dibuat',
       renameTitle: 'Ubah nama', newName: 'Nama baru', moveTitle: 'Pindahkan ke folder', rootFolder: 'Root',
-      deleteTitle: 'Hapus', deleteConfirm: 'Yakin ingin menghapus ini? Item beserta isinya akan dihapus permanen.',
-      deleteWarn: 'Tindakan ini tidak dapat dibatalkan.',
+      deleteTitle: 'Hapus', deleteConfirm: 'Pindahkan item ini ke sampah?',
+      deleteWarn: 'Anda dapat memulihkannya dari Sampah nanti.',
+      revokeConfirm: 'Cabut tautan berbagi ini? Tautan akan langsung berhenti bekerja.',
       quotaLabel: 'Penyimpanan terpakai', of: 'dari', free: 'tersisa',
       errors: { generic: 'Terjadi kesalahan. Silakan coba lagi.',
         unauthorized: 'Sesi Anda berakhir. Silakan masuk kembali.',
@@ -126,6 +147,23 @@
       discard: 'Buang', keepEditing: 'Tetap edit',
       noFolder: 'Folder ini kosong.',
       uploadFailed: 'Unggah gagal',
+      recent: 'Terbaru', favorites: 'Favorit', trash: 'Sampah', storage: 'Penyimpanan',
+      toggleView: 'Ganti tampilan', uploads: 'Unggahan', info: 'Info', versions: 'Riwayat versi',
+      restore: 'Pulihkan', purge: 'Hapus permanen', emptyTrash: 'Kosongkan sampah',
+      trashEmpty: 'Sampah kosong.', recentEmpty: 'Belum ada file terbaru.', favEmpty: 'Belum ada favorit.',
+      fav: 'Tambah ke favorit', unfav: 'Hapus dari favorit',
+      location: 'Lokasi', owner: 'Pemilik', created: 'Dibuat', folderType: 'Folder', deleted: 'Dihapus',
+      diffTitle: 'Bandingkan versi', restoreConfirm: 'Pulihkan versi ini? File saat ini akan disimpan sebagai versi baru.',
+      restored: 'Versi dipulihkan', purgeConfirm: 'Hapus item ini secara permanen? Tidak dapat dibatalkan.',
+      purged: 'Dihapus permanen', emptyTrashConfirm: 'Hapus permanen semua isi sampah?',
+      collapseSidebar: 'Ciutkan sidebar', typeAll: 'Semua tipe', contentSearch: 'Cari isi file',
+      clearFilters: 'Atur ulang filter', sortName: 'Nama', sortSize: 'Ukuran', orderDesc: 'Diubah',
+      minSize: 'Ukuran min', maxSize: 'Ukuran maks',
+      catCode: 'Kode', catImages: 'Gambar', catVideos: 'Video', catAudio: 'Audio',
+      catDocs: 'Dokumen', catArchives: 'Arsip', catOther: 'Lainnya',
+      filesCount: 'file', foldersCount: 'folder', uploadPanel: 'Unggahan',
+      cancel: 'Batal', retry: 'Ulangi', uploading: 'Mengunggah', done: 'Selesai', failed: 'Gagal',
+      compare: 'Bandingkan', current: 'Versi saat ini', noVersions: 'Belum ada versi tersimpan. Simpan file untuk membuat riwayat versi.',
     }
   };
 
@@ -141,7 +179,11 @@
     view: 'files',     // files | shares
     search: null,      // active search term or null
     quota: { used: 0, total: 0 },
-    avatarBust: 0
+    avatarBust: 0,
+    grid: localStorage.getItem('rd_view') === 'grid',
+    sel: null,          // node id selected for the info panel
+    storage: null,
+    filters: { type: '', ext: '', min: '', max: '', sort: 'updated', order: 'desc', content: false }
   };
 
   const $ = sel => document.querySelector(sel);
@@ -154,7 +196,7 @@
     return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
 
-  /* ---------- icons (lucide path data) ---------- */
+  /* Inline Lucide icon path data. */
   const ICON_PATHS = {
     folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
     folderOpen: '<path d="m6 14 1.45-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.55 6a2 2 0 0 1-1.94 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.93a2 2 0 0 1 1.66.9l.82 1.2a2 2 0 0 0 1.66.9H18a2 2 0 0 1 2 2v2"/>',
@@ -192,7 +234,20 @@
     x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
     save: '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>',
     wrapText: '<line x1="3" x2="21" y1="6" y2="6"/><path d="M3 12h15a3 3 0 1 1 0 6h-4"/><polyline points="16 16 14 18 16 20"/><line x1="3" x2="10" y1="18" y2="18"/>',
-    info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>'
+    info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+    star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+    grid: '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',
+    list: '<line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/><line x1="3" x2="3.01" y1="6" y2="6"/><line x1="3" x2="3.01" y1="12" y2="12"/><line x1="3" x2="3.01" y1="18" y2="18"/>',
+    clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+    hardDrive: '<line x1="22" x2="2" y1="12" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" x2="6.01" y1="16" y2="16"/><line x1="10" x2="10.01" y1="16" y2="16"/>',
+    rotateCcw: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+    refreshCw: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+    triangleAlert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+    circleX: '<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>',
+    circleCheck: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+    panelLeft: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/>',
+    history: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
+    filePlus: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M12 18v-6"/><path d="M9 15h6"/>'
   };
   function svg(name) {
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON_PATHS[name] || ICON_PATHS.file}</svg>`;
@@ -229,7 +284,7 @@
     return svg(theme === 'system' ? 'monitor' : theme === 'dark' ? 'moon' : 'sun');
   }
 
-  /* ============ API ============ */
+  /* Backend API calls and error handling. */
   async function api(path, opts = {}) {
     const headers = Object.assign({}, opts.headers);
     const init = Object.assign({}, opts, { headers, credentials: 'same-origin' });
@@ -254,7 +309,7 @@
     return data;
   }
 
-  /* ============ helpers ============ */
+  /* Shared helper functions for formatting and DOM work. */
   function formatBytes(bytes) {
     if (bytes == null) return '—';
     if (bytes < 1024) return bytes + ' B';
@@ -352,7 +407,7 @@
     });
   }
 
-  /* ============ rendering ============ */
+  /* View rendering for browsing, search and special views. */
   async function init() {
     try {
       const data = await api('/api/me');
@@ -495,16 +550,36 @@
   function renderApp() {
     const quotaPct = state.quota.total ? Math.min(100, Math.round(state.quota.used / state.quota.total * 100)) : 0;
     const quotaLeft = Math.max(0, state.quota.total - state.quota.used);
+    const navItems = [
+      ['files', 'home', 'folder'],
+      ['recent', 'recent', 'clock'],
+      ['favorites', 'favorites', 'star'],
+      ['shares', 'shares', 'link'],
+      ['trash', 'trash', 'trash'],
+      ['storage', 'storage', 'hardDrive']
+    ];
+    const navHtml = navItems.map(([id, label, icon]) => `
+      <button class="nav-item ${state.view === id ? 'active' : ''}" data-nav="${id}" title="${esc(t(label))}">
+        ${svg(icon)} <span>${esc(t(label))}</span>
+      </button>`).join('');
+    const mobItems = [['files', 'home', 'folder'], ['recent', 'recent', 'clock'], ['favorites', 'favorites', 'star'], ['shares', 'shares', 'link'], ['trash', 'trash', 'trash']];
+    const mobHtml = mobItems.map(([id, label, icon]) => `
+      <button class="mob-tab ${state.view === id ? 'active' : ''}" data-nav="${id}" title="${esc(t(label))}">
+        ${svg(icon)} <span>${esc(t(label))}</span>
+      </button>`).join('');
     app.innerHTML = `
       <div class="topbar">
         <div class="brand"><span class="logo"><img src="/static/logo.svg" alt="" width="28" height="28" onerror="this.style.display='none'"></span><span class="brand-name">${esc(t('appName'))}</span></div>
         <div class="search">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
           <input id="search-input" placeholder="${esc(t('searchPlaceholder'))}" value="${state.search ? esc(state.search) : ''}">
+          <button class="search-clear icon-btn" id="search-clear" style="display:${state.search ? 'flex' : 'none'}" title="${esc(t('close'))}">${svg('x')}</button>
         </div>
         <div class="top-actions">
+          <button class="icon-btn" id="uploads-btn" title="${esc(t('uploads'))}">${svg('upload')}<span class="badge" id="uploads-badge" style="display:none"></span></button>
           <button class="icon-btn" id="theme-btn" title="${esc(t('theme'))}">${themeLabel()}</button>
           <button class="icon-btn" id="lang-btn" title="${esc(t('lang'))}">${lang === 'en' ? 'EN' : 'ID'}</button>
+          <button class="icon-btn sidebar-toggle-btn" id="sidebar-toggle" title="${esc(t('collapseSidebar'))}">${svg('panelLeft')}</button>
           <div class="profile-wrap" id="profile-wrap">
             <button class="avatar-btn" id="profile-btn" title="${esc(state.user.username)}" aria-haspopup="true" aria-expanded="false">
               ${avatarMark(26)}
@@ -517,23 +592,27 @@
           </div>
         </div>
       </div>
-      <div class="layout">
-        <aside class="sidebar">
-          <button class="btn btn-primary" id="new-folder-btn">${svg('plus')} ${esc(t('newFolder'))}</button>
-          <button class="btn btn-ghost" id="upload-btn">${svg('upload')} ${esc(t('upload'))}</button>
-          <div style="height:8px"></div>
-          <div class="nav-item ${state.view === 'files' ? 'active' : ''}" data-nav="files">${svg('folder')} ${esc(t('myFiles'))}</div>
-          <div class="nav-item ${state.view === 'shares' ? 'active' : ''}" data-nav="shares">${svg('link')} ${esc(t('shares'))}</div>
-          <div class="quota">
+      <div class="layout" id="layout">
+        <aside class="sidebar" id="sidebar">
+          <div class="side-actions">
+            <button class="btn btn-primary" id="new-folder-btn">${svg('plus')} <span>${esc(t('newFolder'))}</span></button>
+            <button class="btn btn-ghost" id="upload-btn">${svg('upload')} <span>${esc(t('upload'))}</span></button>
+          </div>
+          <nav class="side-nav">${navHtml}</nav>
+          <div class="quota" id="quota-card">
             <div style="font-size:13px;font-weight:600">${esc(t('quotaLabel'))}</div>
             <div class="quota-bar"><div class="quota-fill" style="width:${quotaPct}%"></div></div>
             <div class="quota-label">${esc(formatBytes(state.quota.used))} ${esc(t('of'))} ${esc(formatBytes(state.quota.total))} · ${esc(formatBytes(quotaLeft))} ${esc(t('free'))}</div>
           </div>
+          <div class="side-user">${avatarMark(28)} <span>${esc(state.user.username)}</span></div>
         </aside>
         <main class="main" id="main">
-          ${state.view === 'shares' ? renderSharesView() : renderFilesView()}
+          ${renderMain()}
         </main>
+        <div class="info-panel" id="info-panel" style="display:none"></div>
       </div>
+      <div class="mobile-tabs">${mobHtml}</div>
+      <div class="upload-panel" id="upload-panel" style="display:none"></div>
       <div class="mobile-actions">
         <button class="btn btn-primary" id="mobile-new-folder-btn">${svg('plus')} ${esc(t('newFolder'))}</button>
         <button class="btn btn-ghost" id="mobile-upload-btn">${svg('upload')} ${esc(t('upload'))}</button>
@@ -541,6 +620,12 @@
 
     $('#theme-btn').onclick = cycleTheme;
     $('#lang-btn').onclick = cycleLang;
+    $('#uploads-btn').onclick = toggleUploadPanel;
+    $('#sidebar-toggle').onclick = () => {
+      document.querySelector('#sidebar').classList.toggle('collapsed');
+      document.querySelector('.layout').classList.toggle('side-collapsed');
+    };
+    $('#search-clear').onclick = () => { const i = $('#search-input'); i.value = ''; i.focus(); onSearch(''); };
     $('#profile-btn').onclick = e => {
       e.stopPropagation();
       const menu = $('#profile-menu');
@@ -577,28 +662,23 @@
     $('#file-input').onchange = e => {
       const files = Array.from(e.target.files || []);
       e.target.value = '';
-      files.forEach(uploadFile);
+      files.forEach(enqueueUpload);
     };
     document.querySelectorAll('[data-nav]').forEach(el => {
       el.onclick = async () => {
-        if (el.dataset.nav === 'shares') {
-          try { await loadShares(); } catch (e) { toast(e.message, 'error'); }
-        } else {
-          try { await loadBrowse(null); } catch (e) { toast(e.message, 'error'); }
-        }
+        try { await goNav(el.dataset.nav); } catch (e) { toast(e.message, 'error'); }
         render();
       };
     });
 
     const mainEl = $('#main');
-    // drag & drop upload
     ['dragenter', 'dragover'].forEach(ev => mainEl.addEventListener(ev, e => {
       e.preventDefault(); mainEl.classList.add('drop');
     }));
     ['dragleave', 'drop'].forEach(ev => mainEl.addEventListener(ev, e => { e.preventDefault(); mainEl.classList.remove('drop'); }));
     mainEl.addEventListener('drop', e => {
       const files = Array.from(e.dataTransfer.files || []);
-      if (files.length) files.forEach(uploadFile);
+      if (files.length) files.forEach(enqueueUpload);
     });
 
     const searchInput = $('#search-input');
@@ -612,10 +692,38 @@
     wireRows();
   }
 
+  function renderMain() {
+    if (state.search !== null) return renderSearchResults();
+    if (state.view === 'recent') return renderRecentView();
+    if (state.view === 'favorites') return renderFavoritesView();
+    if (state.view === 'trash') return renderTrashView();
+    if (state.view === 'storage') return renderStorageView();
+    if (state.view === 'shares') return renderSharesView();
+    return renderFilesView();
+  }
+
+  async function goNav(view) {
+    closeInfoPanel();
+    state.search = null;
+    if (view === 'files') { await loadBrowse(null); return; }
+    if (view === 'shares') { await loadShares(); return; }
+    if (view === 'storage') {
+      const data = await api('/api/storage');
+      state.view = 'storage';
+      state.storage = data;
+      return;
+    }
+    const urlMap = { recent: '/api/recent', favorites: '/api/favorites', trash: '/api/trash' };
+    const data = await api(urlMap[view]);
+    state.view = view;
+    state.items = (data.items || []).map(n => ({ ...n, favorite: view === 'favorites' ? true : !!n.favorite }));
+    state.path = [];
+    state.quota = state.quota;
+  }
+
   function renderFilesView() {
     const crumbs = state.path.map((p, i) => {
       const last = i === state.path.length - 1;
-      const isRoot = p.id == null;
       if (last) return `<span class="current">${esc(p.name)}</span>`;
       return `<button data-crumb="${p.id}">${esc(p.name)}</button>`;
     });
@@ -624,13 +732,21 @@
       ${state.path.length ? '<span class="sep">/</span>' : ''}
       ${crumbs.join('<span class="sep">/</span>')}`;
 
-    if (state.search !== null) {
-      return `<div class="crumbs">${crumbsHtml.slice(0, 0)}</div>` + renderSearchResults();
-    }
+    const viewBtn = `
+      <div class="view-toggle">
+        <button class="icon-btn ${!state.grid ? 'active' : ''}" id="view-list" title="${esc(t('listView'))}">${svg('list')}</button>
+        <button class="icon-btn ${state.grid ? 'active' : ''}" id="view-grid" title="${esc(t('gridView'))}">${svg('grid')}</button>
+      </div>`;
+
+    const toolbar = `
+      <div class="files-toolbar">
+        <div class="crumbs">${crumbsHtml}</div>
+        ${viewBtn}
+      </div>`;
 
     if (!state.items.length) {
       return `
-        <div class="crumbs">${crumbsHtml}</div>
+        ${toolbar}
         <div class="panel"><div class="empty">
           <div class="big">${svg('folderOpen')}</div>
           <h3>${esc(t('empty'))}</h3>
@@ -638,17 +754,41 @@
         </div></div>`;
     }
 
+    if (state.grid) {
+      const cards = state.items.map(node => {
+        const isFolder = node.kind === 'folder';
+        const icon = isFolder ? svg('folder') : fileIcon(node.name, node.mime_type);
+        const img = (!isFolder && ['image', 'video'].includes(classifyNode(node))) ? `
+          <div class="grid-thumb">
+            <img src="/api/nodes/${node.id}/media" alt="${esc(node.name)}" loading="lazy" onerror="this.remove()">
+            <span class="grid-thumb-icon">${icon}</span>
+          </div>` : `
+          <div class="grid-thumb grid-thumb-plain">${icon}</div>`;
+        return `
+          <div class="grid-card" data-id="${node.id}" data-kind="${node.kind}" title="${esc(node.name)}">
+            ${img}
+            <div class="grid-name">${esc(node.name)}</div>
+            <div class="grid-size">${isFolder ? '—' : esc(formatBytes(node.size_bytes))}</div>
+          </div>`;
+      }).join('');
+      return `
+        ${toolbar}
+        <div class="panel"><div class="file-grid">${cards}</div></div>`;
+    }
+
     const rows = state.items.map(node => {
       const isFolder = node.kind === 'folder';
       const icon = isFolder ? svg('folder') : fileIcon(node.name, node.mime_type);
       return `
-        <div class="file-row" data-id="${node.id}" data-kind="${node.kind}">
+        <div class="file-row ${state.sel === node.id ? 'selected' : ''}" data-id="${node.id}" data-kind="${node.kind}">
+          <button class="icon-btn fav-btn ${node.favorite ? 'on' : ''}" data-fav="${node.id}" title="${esc(node.favorite ? t('unfav') : t('fav'))}">${svg('star')}</button>
           <div class="file-main">
             <span class="file-icon">${icon}</span>
             <span class="file-name">${esc(node.name)}</span>
           </div>
           <div class="file-size">${isFolder ? '—' : esc(formatBytes(node.size_bytes))}</div>
           <div class="file-date">${esc(formatDate(node.updated_at))}</div>
+          <button class="icon-btn info-btn" data-info="${node.id}" title="${esc(t('info'))}">${svg('info')}</button>
           <div class="file-actions">
             <button class="icon-btn row-menu-btn" data-menu="${node.id}" title="${esc(t('actions'))}">${svg('more')}</button>
             <div class="row-menu" data-menu-panel="${node.id}">
@@ -664,12 +804,14 @@
     }).join('');
 
     return `
-      <div class="crumbs">${crumbsHtml}</div>
+      ${toolbar}
       <div class="panel">
         <div class="table-head">
+          <div class="col-fav"></div>
           <div>${esc(t('name'))}</div>
           <div class="col-size">${esc(t('size'))}</div>
           <div class="col-date">${esc(t('modified'))}</div>
+          <div class="col-info"></div>
           <div></div>
         </div>
         ${rows}
@@ -677,16 +819,36 @@
   }
 
   function renderSearchResults() {
+    const f = state.filters;
+    const catOpts = ['code', 'images', 'videos', 'audio', 'docs', 'archives', 'other'].map(c => {
+      const lbl = t('cat' + c.charAt(0).toUpperCase() + c.slice(1));
+      return `<option value="${c}" ${f.type === c ? 'selected' : ''}>${esc(lbl)}</option>`;
+    }).join('');
+    const filterBar = `
+      <div class="search-filters">
+        <select id="f-type" title="${esc(t('typeAll'))}">
+          <option value="">${esc(t('typeAll'))}</option>
+          ${catOpts}
+        </select>
+        <input id="f-ext" placeholder="ext" value="${esc(f.ext)}" spellcheck="false" autocapitalize="none" title="${esc(t('type'))}">
+        <input id="f-min" type="number" min="0" placeholder="${esc(t('minSize'))}" value="${esc(f.min)}">
+        <input id="f-max" type="number" min="0" placeholder="${esc(t('maxSize'))}" value="${esc(f.max)}">
+        <label class="chk"><input type="checkbox" id="f-content" ${f.content ? 'checked' : ''}> ${esc(t('contentSearch'))}</label>
+        <button class="btn btn-ghost" id="f-reset" style="padding:6px 10px;font-size:13px">${esc(t('clearFilters'))}</button>
+      </div>`;
+
     if (!state.items.length) {
-      return `<div class="panel"><div class="empty"><div class="big">${svg('search')}</div><h3>${esc(t('searchEmpty'))}</h3></div></div>`;
+      return filterBar + `<div class="panel"><div class="empty"><div class="big">${svg('search')}</div><h3>${esc(t('searchEmpty'))}</h3></div></div>`;
     }
     const rows = state.items.map(node => {
       const icon = node.kind === 'folder' ? svg('folder') : fileIcon(node.name, node.mime_type);
       return `
         <div class="file-row" data-id="${node.id}" data-kind="${node.kind}">
+          <button class="icon-btn fav-btn ${node.favorite ? 'on' : ''}" data-fav="${node.id}" title="${esc(node.favorite ? t('unfav') : t('fav'))}">${svg('star')}</button>
           <div class="file-main"><span class="file-icon">${icon}</span><span class="file-name">${esc(node.name)}</span></div>
           <div class="file-size">${node.kind === 'folder' ? '—' : esc(formatBytes(node.size_bytes))}</div>
           <div class="file-date">${esc(formatDate(node.updated_at))}</div>
+          <button class="icon-btn info-btn" data-info="${node.id}" title="${esc(t('info'))}">${svg('info')}</button>
           <div class="file-actions">
             <button class="icon-btn row-menu-btn" data-menu="${node.id}">${svg('more')}</button>
             <div class="row-menu" data-menu-panel="${node.id}">
@@ -699,8 +861,9 @@
         </div>`;
     }).join('');
     return `
+      ${filterBar}
       <div class="panel">
-        <div class="table-head"><div>${esc(t('name'))}</div><div class="col-size">${esc(t('size'))}</div><div class="col-date">${esc(t('modified'))}</div><div></div></div>
+        <div class="table-head"><div class="col-fav"></div><div>${esc(t('name'))}</div><div class="col-size">${esc(t('size'))}</div><div class="col-date">${esc(t('modified'))}</div><div class="col-info"></div><div></div></div>
         ${rows}
       </div>`;
   }
@@ -716,7 +879,7 @@
         <div class="share-row">
           <div class="share-name">${esc(sh.file_name)}</div>
           <div class="share-url"><a href="${esc(sh.url)}" target="_blank" rel="noopener">${esc(sh.url)}</a></div>
-          <div class="share-meta">${sh.download_count} / ${left} · ${esc(expire)}</div>
+          <div class="share-meta">${sh.download_count} / ${left} · ${esc(expire)}${sh.has_password ? ` · ${svg('key')}` : ''}${!sh.allow_download ? ` · ${svg('circleX')}` : ''}</div>
           <div class="share-actions">
             <button class="btn btn-ghost" style="padding:7px 12px;font-size:13px" data-copy="${esc(sh.url)}">${esc(t('copyLink'))}</button>
             <button class="btn btn-danger" style="padding:7px 12px;font-size:13px" data-revoke="${esc(sh.token)}">${esc(t('revoke'))}</button>
@@ -730,6 +893,307 @@
         </div>
         ${rows}
       </div>`;
+  }
+
+  /* File information side panel. */
+
+  function closeInfoPanel() {
+    state.sel = null;
+    const p = document.querySelector('#info-panel');
+    if (p) p.style.display = 'none';
+    document.querySelectorAll('.file-row.selected').forEach(r => r.classList.remove('selected'));
+  }
+
+  function openInfoPanel(id) {
+    const node = state.items.find(n => n.id === id);
+    if (!node) return;
+    state.sel = id;
+    document.querySelectorAll('.file-row.selected').forEach(r => r.classList.remove('selected'));
+    const panel = document.querySelector('#info-panel');
+    if (!panel) return;
+    const isFolder = node.kind === 'folder';
+    const name = node.name;
+    const pathStr = state.path.length ? state.path.map(p => p.name).join(' / ') : t('myFiles');
+    panel.style.display = 'block';
+    panel.innerHTML = `
+      <h3>${esc(name)}</h3>
+      <div class="info-row"><span>${esc(t('type'))}</span><strong>${esc(isFolder ? t('folderType') : (node.mime_type || t('unknown')))}</strong></div>
+      <div class="info-row"><span>${esc(t('size'))}</span><strong>${esc(isFolder ? '—' : formatBytes(node.size_bytes))}</strong></div>
+      <div class="info-row"><span>${esc(t('location'))}</span><strong>${esc(pathStr)}</strong></div>
+      <div class="info-row"><span>${esc(t('owner'))}</span><strong>${esc(state.user.username)}</strong></div>
+      <div class="info-row"><span>${esc(t('created'))}</span><strong>${esc(formatDate(node.created_at))}</strong></div>
+      <div class="info-row"><span>${esc(t('modified'))}</span><strong>${esc(formatDate(node.updated_at))}</strong></div>
+      ${node.deleted_at ? `<div class="info-row"><span>${esc(t('deleted'))}</span><strong>${esc(formatDate(node.deleted_at))}</strong></div>` : ''}
+      <div class="info-actions">
+        <button class="btn btn-ghost" data-info-act="fav" data-id="${node.id}">${svg('star')} ${esc(node.favorite ? t('unfav') : t('fav'))}</button>
+        ${isFolder ? '' : `<button class="btn btn-ghost" data-info-act="download" data-id="${node.id}">${svg('download')} ${esc(t('download'))}</button>`}
+        <button class="btn btn-ghost" data-info-act="rename" data-id="${node.id}">${svg('pencil')} ${esc(t('rename'))}</button>
+        ${isFolder ? '' : `<button class="btn btn-ghost" data-info-act="share" data-id="${node.id}">${svg('link')} ${esc(t('share'))}</button>`}
+        ${isFolder ? '' : `<button class="btn btn-ghost" data-info-act="versions" data-id="${node.id}">${svg('history')} ${esc(t('versions'))}</button>`}
+        <button class="btn btn-ghost" data-info-act="copy" data-id="${node.id}">${svg('copy')} ${esc(t('copy'))}</button>
+        <button class="btn btn-danger" data-info-act="delete" data-id="${node.id}">${svg('trash')} ${esc(t('delete'))}</button>
+        <button class="btn btn-ghost" data-info-act="close">${esc(t('close'))}</button>
+      </div>`;
+  }
+
+  /* Views for recent files, favorites, trash and storage usage. */
+
+  function renderSubList(titleKey, emptyKey) {
+    if (!state.items.length) {
+      return `
+        <div class="subhead"><h2>${esc(t(titleKey))}</h2></div>
+        <div class="panel"><div class="empty"><div class="big">${svg('folderOpen')}</div><h3>${esc(t(emptyKey))}</h3></div></div>`;
+    }
+    const rows = state.items.map(node => {
+      const isFolder = node.kind === 'folder';
+      const icon = isFolder ? svg('folder') : fileIcon(node.name, node.mime_type);
+      return `
+        <div class="file-row" data-id="${node.id}" data-kind="${node.kind}">
+          <button class="icon-btn fav-btn ${node.favorite ? 'on' : ''}" data-fav="${node.id}" title="${esc(node.favorite ? t('unfav') : t('fav'))}">${svg('star')}</button>
+          <div class="file-main"><span class="file-icon">${icon}</span><span class="file-name">${esc(node.name)}</span></div>
+          <div class="file-size">${isFolder ? '—' : esc(formatBytes(node.size_bytes))}</div>
+          <div class="file-date">${esc(formatDate(node.updated_at))}</div>
+          <button class="icon-btn info-btn" data-info="${node.id}" title="${esc(t('info'))}">${svg('info')}</button>
+          <div class="file-actions">
+            <button class="icon-btn row-menu-btn" data-menu="${node.id}">${svg('more')}</button>
+            <div class="row-menu" data-menu-panel="${node.id}">
+              ${isFolder ? '' : `<button data-action="download" data-id="${node.id}">${svg('download')} ${esc(t('download'))}</button>`}
+              <button data-action="rename" data-id="${node.id}">${svg('pencil')} ${esc(t('rename'))}</button>
+              <button data-action="copy" data-id="${node.id}">${svg('copy')} ${esc(t('copy'))}</button>
+              ${isFolder ? '' : `<button data-action="share" data-id="${node.id}">${svg('link')} ${esc(t('share'))}</button>`}
+              <button class="danger" data-action="delete" data-id="${node.id}">${svg('trash')} ${esc(t('delete'))}</button>
+            </div>
+          </div>
+        </div>`;
+    }).join('');
+    return `
+      <div class="subhead"><h2>${esc(t(titleKey))}</h2></div>
+      <div class="panel">
+        <div class="table-head"><div class="col-fav"></div><div>${esc(t('name'))}</div><div class="col-size">${esc(t('size'))}</div><div class="col-date">${esc(t('modified'))}</div><div class="col-info"></div><div></div></div>
+        ${rows}
+      </div>`;
+  }
+
+  function renderRecentView() { return renderSubList('recent', 'recentEmpty'); }
+  function renderFavoritesView() { return renderSubList('favorites', 'favEmpty'); }
+
+  function renderTrashView() {
+    const head = `
+      <div class="subhead">
+        <h2>${esc(t('trash'))}</h2>
+        ${state.items.length ? `<button class="btn btn-danger" id="empty-trash-btn">${svg('trash')} ${esc(t('emptyTrash'))}</button>` : ''}
+      </div>`;
+    if (!state.items.length) {
+      return head + `<div class="panel"><div class="empty"><div class="big">${svg('trash')}</div><h3>${esc(t('trashEmpty'))}</h3></div></div>`;
+    }
+    const rows = state.items.map(node => {
+      const isFolder = node.kind === 'folder';
+      const icon = isFolder ? svg('folder') : fileIcon(node.name, node.mime_type);
+      return `
+        <div class="file-row trash-row" data-id="${node.id}" data-kind="${node.kind}">
+          <div class="file-main"><span class="file-icon">${icon}</span><span class="file-name">${esc(node.name)}</span></div>
+          <div class="file-date">${esc(formatDate(node.deleted_at || node.updated_at))}</div>
+          <div class="trash-actions">
+            <button class="btn btn-ghost" data-trash="restore" data-id="${node.id}" style="padding:6px 10px;font-size:13px">${svg('rotateCcw')} ${esc(t('restore'))}</button>
+            <button class="btn btn-danger" data-trash="purge" data-id="${node.id}" style="padding:6px 10px;font-size:13px">${svg('trash')} ${esc(t('purge'))}</button>
+          </div>
+        </div>`;
+    }).join('');
+    return head + `
+      <div class="panel">
+        <div class="table-head trash-head"><div>${esc(t('name'))}</div><div>${esc(t('deleted'))}</div><div>${esc(t('actions'))}</div><div></div></div>
+        ${rows}
+      </div>`;
+  }
+
+  function renderStorageView() {
+    const s = state.storage || { used: 0, total: 0, free: 0, files: 0, folders: 0, by_type: {} };
+    const pct = s.total ? Math.min(100, Math.round(s.used / s.total * 100)) : 0;
+    const cats = [
+      ['code', t('catCode')], ['images', t('catImages')], ['videos', t('catVideos')],
+      ['audio', t('catAudio')], ['docs', t('catDocs')], ['archives', t('catArchives')], ['other', t('catOther')]
+    ];
+    const typeRows = cats.map(([k, lbl]) => `
+      <div class="storage-type"><span>${esc(lbl)}</span><b>${esc(formatBytes(s.by_type[k] || 0))}</b></div>`).join('');
+    return `
+      <div class="subhead"><h2>${esc(t('storage'))}</h2></div>
+      <div class="storage-grid">
+        <div class="storage-card"><div class="num">${esc(formatBytes(s.used))}</div><div class="lbl">${esc(t('quotaLabel'))}</div>
+          <div class="storage-bar"><div class="storage-fill" style="width:${pct}%"></div></div>
+          <div class="storage-type"><span>${esc(t('free'))}</span><b>${esc(formatBytes(s.free))}</b></div>
+        </div>
+        <div class="storage-card"><div class="num">${s.files}</div><div class="lbl">${esc(t('filesCount'))}</div></div>
+        <div class="storage-card"><div class="num">${s.folders}</div><div class="lbl">${esc(t('foldersCount'))}</div></div>
+        <div class="storage-card"><div class="num">${esc(formatBytes(s.total))}</div><div class="lbl">${esc(t('of'))} ${esc(t('quotaLabel'))}</div></div>
+      </div>
+      <div class="panel" style="margin-top:16px"><div class="storage-types">${typeRows}</div></div>`;
+  }
+
+  /* Upload queue with progress tracking, cancel and retry. */
+
+  const uploads = [];
+
+  function renderUploads() {
+    const panel = document.querySelector('#upload-panel');
+    const badge = document.querySelector('#uploads-badge');
+    if (badge) {
+      const active = uploads.filter(u => u.status === 'uploading').length;
+      badge.style.display = active ? 'flex' : 'none';
+      badge.textContent = active;
+    }
+    if (!panel) return;
+    if (!uploads.length) { panel.style.display = 'none'; return; }
+    const items = uploads.map((u, i) => {
+      const pct = Math.round(u.progress);
+      const statusIcon = u.status === 'done' ? svg('circleCheck') : u.status === 'failed' ? svg('circleX') : u.status === 'cancelled' ? svg('circleX') : svg('upload');
+      const statusText = u.status === 'done' ? t('done') : u.status === 'failed' ? t('failed') : u.status === 'cancelled' ? t('cancel') : `${t('uploading')} ${pct}%`;
+      return `
+        <div class="upload-item" data-up="${i}">
+          <div class="upload-name" title="${esc(u.name)}">${esc(u.name)}</div>
+          <div class="upload-progress"><div class="fill" style="width:${pct}%"></div></div>
+          <div class="upload-status">${statusIcon} ${esc(statusText)}</div>
+          ${u.status === 'uploading' ? `<button class="icon-btn" data-up-act="cancel" data-i="${i}" title="${esc(t('cancel'))}">${svg('x')}</button>` : ''}
+          ${u.status === 'failed' ? `<button class="icon-btn" data-up-act="retry" data-i="${i}" title="${esc(t('retry'))}">${svg('refreshCw')}</button>` : ''}
+        </div>`;
+    }).join('');
+    panel.innerHTML = `
+      <div class="upload-panel-head"><span>${esc(t('uploadPanel'))}</span><button class="icon-btn" id="upload-panel-close">${svg('x')}</button></div>
+      <div class="upload-list">${items}</div>`;
+    panel.querySelector('#upload-panel-close').onclick = () => { panel.style.display = 'none'; };
+    panel.querySelectorAll('[data-up-act]').forEach(btn => {
+      btn.onclick = () => {
+        const u = uploads[Number(btn.dataset.i)];
+        if (!u) return;
+        if (btn.dataset.upAct === 'cancel' && u.xhr) { try { u.xhr.abort(); } catch (_) {} u.status = 'cancelled'; renderUploads(); }
+        if (btn.dataset.upAct === 'retry') {
+          u.status = 'uploading'; u.progress = 0; u.error = null;
+          uploadOne(u);
+        }
+      };
+    });
+  }
+
+  function toggleUploadPanel() {
+    const panel = document.querySelector('#upload-panel');
+    if (!panel) return;
+    const show = panel.style.display === 'none';
+    panel.style.display = show ? 'block' : 'none';
+    if (show) renderUploads();
+  }
+
+  function enqueueUpload(file) {
+    const u = { name: file.name, file, progress: 0, status: 'uploading', xhr: null, error: null };
+    uploads.push(u);
+    renderUploads();
+    uploadOne(u);
+  }
+
+  function uploadOne(u) {
+    const fd = new FormData();
+    fd.append('file', u.file);
+    const xhr = new XMLHttpRequest();
+    u.xhr = xhr;
+    const csrf = getCookie('csrf');
+    xhr.open('POST', '/api/files');
+    if (csrf) xhr.setRequestHeader('X-CSRF-Token', csrf);
+    xhr.upload.onprogress = e => {
+      if (e.lengthComputable) { u.progress = e.loaded / e.total * 100; renderUploads(); }
+    };
+    xhr.onload = () => {
+      let data = null;
+      try { data = JSON.parse(xhr.responseText); } catch (_) {}
+      if (xhr.status >= 200 && xhr.status < 300) {
+        u.status = 'done'; u.progress = 100;
+        toast(`${t('fileUploaded')}: ${u.name}`, 'success');
+      } else {
+        u.status = 'failed'; u.error = data && data.error ? data.error : t('uploadFailed');
+      }
+      u.xhr = null;
+      renderUploads();
+      if (state.search === null) { loadBrowse(state.folder).then(render).catch(() => {}); }
+    };
+    xhr.onerror = () => { u.status = 'failed'; u.error = t('uploadFailed'); u.xhr = null; renderUploads(); };
+    xhr.onabort = () => { u.status = 'cancelled'; u.xhr = null; renderUploads(); };
+    xhr.send(fd);
+  }
+
+  /* Version history modal, diff viewer and restore flow. */
+
+  async function openVersions(node) {
+    let data;
+    try { data = await api(`/api/nodes/${node.id}/versions`); }
+    catch (err) { toast(err.message, 'error'); return; }
+    const versions = data.versions || [];
+    const isFirst = versions.length === 0;
+    const ov = openModal(`
+      <div class="modal modal-versions">
+        <h2>${esc(t('versions'))} · ${esc(node.name)}</h2>
+        ${isFirst ? `<p style="color:var(--text-dim);font-size:14px;margin-bottom:14px">${esc(t('noVersions'))}</p>` : ''}
+        <div class="version-list">
+          ${versions.map(v => `
+            <div class="version-item">
+              <div>
+                <div class="version-num">v${v.version_number}</div>
+                <div class="version-meta">${esc(formatBytes(v.size_bytes))} · ${esc(formatDate(v.created_at))}</div>
+              </div>
+              <div class="version-actions">
+                <button class="btn btn-ghost" data-v="preview" data-id="${v.id}" style="padding:6px 10px;font-size:13px">${esc(t('compare'))}</button>
+                <button class="btn btn-primary" data-v="restore" data-id="${v.id}" style="padding:6px 10px;font-size:13px">${esc(t('restore'))}</button>
+              </div>
+            </div>`).join('')}
+        </div>
+        <div class="modal-actions"><button class="btn btn-ghost" data-close>${esc(t('close'))}</button></div>
+      </div>`);
+    ov.querySelector('[data-close]').onclick = closeModal;
+    ov.querySelectorAll('[data-v]').forEach(btn => {
+      btn.onclick = async () => {
+        const vid = Number(btn.dataset.id);
+        const act = btn.dataset.v;
+        if (act === 'restore') {
+          const ok = await confirmModal(t('versions'), t('restoreConfirm'), t('restore'), true);
+          if (!ok) return;
+          try {
+            await api(`/api/nodes/${node.id}/versions/${vid}`, { method: 'POST' });
+            closeModal();
+            toast(t('restored'), 'success');
+            if (state.search === null) { await loadBrowse(state.folder); render(); }
+          } catch (err) { toast(err.message, 'error'); }
+          return;
+        }
+        if (act === 'preview') {
+          try { await openDiffModal(node, vid); } catch (err) { toast(err.message, 'error'); }
+        }
+      };
+    });
+  }
+
+  async function openDiffModal(node, vid) {
+    let content;
+    try { content = await api(`/api/nodes/${node.id}/versions/${vid}`); } catch (err) { throw err; }
+    await loadCodemirror();
+    const ov = openModal(`
+      <div class="modal modal-diff">
+        <h2>${esc(t('diffTitle'))} · ${esc(node.name)}</h2>
+        <div class="diff-panes">
+          <div class="diff-pane"><div class="diff-label">${esc(t('current'))}</div><textarea id="diff-current"></textarea></div>
+          <div class="diff-pane"><div class="diff-label">v${vid}</div><textarea id="diff-version"></textarea></div>
+        </div>
+        <div class="modal-actions"><button class="btn btn-ghost" data-close>${esc(t('close'))}</button></div>
+      </div>`);
+    ov.querySelector('[data-close]').onclick = closeModal;
+    let cur = '';
+    try { cur = (await api(`/api/nodes/${node.id}/content`)).content; } catch (_) {}
+    const cmOpts = {
+      mode: langForName(node.name) || null, lineNumbers: true, readOnly: true,
+      lineWrapping: false, viewportMargin: Infinity, spellcheck: false
+    };
+    const cmCur = CodeMirror.fromTextArea(ov.querySelector('#diff-current'), cmOpts);
+    const cmVer = CodeMirror.fromTextArea(ov.querySelector('#diff-version'), cmOpts);
+    cmCur.setValue(cur);
+    cmVer.setValue(content.content);
+    cmCur.refresh();
+    cmVer.refresh();
+    ov.querySelectorAll('.CodeMirror').forEach(cm => { cm.style.height = '220px'; });
   }
 
   let menusBound = false;
@@ -786,6 +1250,48 @@
       window.addEventListener('resize', () => closeAllMenus(null));
     }
 
+    const vl = document.querySelector('#view-list');
+    const vg = document.querySelector('#view-grid');
+    if (vl) vl.onclick = () => { state.grid = false; localStorage.setItem('rd_view', 'list'); render(); };
+    if (vg) vg.onclick = () => { state.grid = true; localStorage.setItem('rd_view', 'grid'); render(); };
+
+    const et = document.querySelector('#empty-trash-btn');
+    if (et) et.onclick = async () => {
+      const ok = await confirmModal(t('trash'), t('emptyTrashConfirm'), t('emptyTrash'), true);
+      if (!ok) return;
+      try {
+        await api('/api/trash/empty', { method: 'POST' });
+        await goNav('trash');
+        render();
+        toast(t('purged'), 'success');
+      } catch (err) { toast(err.message, 'error'); }
+    };
+
+    const fType = document.querySelector('#f-type');
+    const fExt = document.querySelector('#f-ext');
+    const fMin = document.querySelector('#f-min');
+    const fMax = document.querySelector('#f-max');
+    const fContent = document.querySelector('#f-content');
+    const fReset = document.querySelector('#f-reset');
+    const applyFilter = () => {
+      state.filters.type = fType ? fType.value : '';
+      state.filters.ext = fExt ? fExt.value.trim() : '';
+      state.filters.min = fMin ? fMin.value.trim() : '';
+      state.filters.max = fMax ? fMax.value.trim() : '';
+      state.filters.content = fContent ? fContent.checked : false;
+      if (state.search !== null) onSearch(state.search);
+      else render();
+    };
+    if (fType) fType.onchange = applyFilter;
+    if (fExt) fExt.oninput = () => { clearTimeout(window.__fTimer); window.__fTimer = setTimeout(applyFilter, 350); };
+    if (fMin) fMin.onchange = applyFilter;
+    if (fMax) fMax.onchange = applyFilter;
+    if (fContent) fContent.onchange = applyFilter;
+    if (fReset) fReset.onclick = () => {
+      state.filters = { type: '', ext: '', min: '', max: '', sort: 'updated', order: 'desc', content: false };
+      if (state.search !== null) onSearch(state.search); else render();
+    };
+
     $('#main').onclick = async e => {
       const menuBtn = e.target.closest('.row-menu-btn');
       if (menuBtn) {
@@ -811,6 +1317,83 @@
         else if (action === 'copy') await onCopy(id);
         else if (action === 'delete') await onDelete(id);
         else if (action === 'share') await onShare(id);
+        return;
+      }
+
+      const favBtn = e.target.closest('[data-fav]');
+      if (favBtn) {
+        e.stopPropagation();
+        await toggleFavById(Number(favBtn.dataset.fav));
+        return;
+      }
+
+      const infoBtn = e.target.closest('[data-info]');
+      if (infoBtn) {
+        e.stopPropagation();
+        openInfoPanel(Number(infoBtn.dataset.info));
+        return;
+      }
+
+      const infoAct = e.target.closest('[data-info-act]');
+      if (infoAct) {
+        e.stopPropagation();
+        const act = infoAct.dataset.infoAct;
+        const id = Number(infoAct.dataset.id || 0);
+        if (act === 'close') { closeInfoPanel(); return; }
+        if (act === 'fav') { await toggleFavById(id); openInfoPanel(id); return; }
+        if (act === 'download') { window.location.href = `/api/nodes/${id}/download`; return; }
+        if (act === 'rename') { await onRename(id); closeInfoPanel(); return; }
+        if (act === 'share') { await onShare(id); return; }
+        if (act === 'versions') {
+          const node = state.items.find(n => n.id === id);
+          if (node) openVersions(node);
+          return;
+        }
+        if (act === 'copy') { await onCopy(id); closeInfoPanel(); return; }
+        if (act === 'delete') { await onDelete(id); closeInfoPanel(); return; }
+        return;
+      }
+
+      const trashBtn = e.target.closest('[data-trash]');
+      if (trashBtn) {
+        e.stopPropagation();
+        const id = Number(trashBtn.dataset.id);
+        const act = trashBtn.dataset.trash;
+        if (act === 'restore') {
+          try {
+            await api(`/api/nodes/${id}/restore`, { method: 'POST' });
+            await goNav('trash');
+            render();
+            toast(t('restored'), 'success');
+          } catch (err) { toast(err.message, 'error'); }
+          return;
+        }
+        if (act === 'purge') {
+          const ok = await confirmModal(t('trash'), t('purgeConfirm'), t('purge'), true);
+          if (!ok) return;
+          try {
+            await api(`/api/nodes/${id}/purge`, { method: 'POST' });
+            await goNav('trash');
+            render();
+            toast(t('purged'), 'success');
+          } catch (err) { toast(err.message, 'error'); }
+          return;
+        }
+        return;
+      }
+
+      if (state.view === 'trash') return;
+
+      const card = e.target.closest('.grid-card');
+      if (card) {
+        const id = Number(card.dataset.id);
+        const kind = card.dataset.kind;
+        if (kind === 'folder' && state.search === null) {
+          try { await loadBrowse(id); render(); } catch (err) { toast(err.message, 'error'); }
+        } else if (kind === 'file') {
+          const node = state.items.find(n => n.id === id);
+          if (node) openFileViewer(node);
+        }
         return;
       }
 
@@ -850,7 +1433,7 @@
 
       const revokeBtn = e.target.closest('[data-revoke]');
       if (revokeBtn) {
-        const ok = await confirmModal(t('deleteTitle'), t('deleteConfirm'), t('revoke'), true);
+        const ok = await confirmModal(t('deleteTitle'), t('revokeConfirm'), t('revoke'), true);
         if (!ok) return;
         try {
           await api('/api/shares/' + revokeBtn.dataset.revoke, { method: 'DELETE' });
@@ -860,20 +1443,73 @@
         } catch (err) { toast(err.message, 'error'); }
       }
     };
+
+    // The info panel lives outside #main; delegate its action buttons here too.
+    const ip = document.querySelector('#info-panel');
+    if (ip) {
+      ip.onclick = async e => {
+        const infoAct = e.target.closest('[data-info-act]');
+        if (!infoAct) return;
+        const act = infoAct.dataset.infoAct;
+        const id = Number(infoAct.dataset.id || 0);
+        if (act === 'close') { closeInfoPanel(); return; }
+        if (act === 'fav') { await toggleFavById(id); openInfoPanel(id); return; }
+        if (act === 'download') { window.location.href = `/api/nodes/${id}/download`; return; }
+        if (act === 'rename') { await onRename(id); closeInfoPanel(); return; }
+        if (act === 'share') { await onShare(id); return; }
+        if (act === 'versions') {
+          const node = state.items.find(n => n.id === id);
+          if (node) openVersions(node);
+          return;
+        }
+        if (act === 'copy') { await onCopy(id); closeInfoPanel(); return; }
+        if (act === 'delete') { await onDelete(id); closeInfoPanel(); return; }
+      };
+    }
   }
 
-  /* ============ actions ============ */
+  /* Row and toolbar actions: rename, move, copy, delete and share. */
   async function onSearch(q) {
     const term = q.trim();
     if (!term) {
       if (state.search !== null) { state.search = null; try { await loadBrowse(state.folder); } catch (_) {} render(); }
       return;
     }
+    const f = state.filters;
+    const params = new URLSearchParams({ q: term });
+    if (f.type) params.set('type', f.type);
+    if (f.ext) params.set('ext', f.ext.replace(/^\./, ''));
+    if (f.min) params.set('min_size', f.min);
+    if (f.max) params.set('max_size', f.max);
+    if (f.content) params.set('in_content', 'true');
+    params.set('sort', f.sort || 'updated');
+    params.set('order', f.order || 'desc');
     try {
-      const data = await api('/api/search?q=' + encodeURIComponent(term));
+      const data = await api('/api/search?' + params.toString());
       state.search = term;
       state.items = data.items || [];
       render();
+    } catch (err) { toast(err.message, 'error'); }
+  }
+
+  async function toggleFavById(id) {
+    const node = state.items.find(n => n.id === id);
+    if (!node) return;
+    try {
+      if (node.favorite) {
+        await api(`/api/nodes/${id}/favorite`, { method: 'DELETE' });
+        node.favorite = false;
+      } else {
+        await api(`/api/nodes/${id}/favorite`, { method: 'POST' });
+        node.favorite = true;
+      }
+      toast(node.favorite ? t('fav') : t('unfav'), 'success');
+      if (state.view === 'favorites' && !node.favorite) {
+        await goNav('favorites');
+        render();
+      } else {
+        render();
+      }
     } catch (err) { toast(err.message, 'error'); }
   }
 
@@ -1001,6 +1637,11 @@
           <label>${esc(t('expireDays'))}</label>
           <input id="share-days" type="number" min="1" max="3650" value="30">
         </div>
+        <div class="field">
+          <label>${esc(t('sharePassword'))}</label>
+          <input id="share-password" type="password" maxlength="64" autocomplete="new-password">
+        </div>
+        <label class="chk" style="display:inline-flex;align-items:center;gap:6px;font-size:14px;color:var(--text-dim);margin-bottom:14px"><input type="checkbox" id="share-dl" checked style="accent-color:var(--accent)"> ${esc(t('allowDownload'))}</label>
         <div id="share-result-box"></div>
         <div class="modal-actions">
           <button class="btn btn-ghost" data-close>${esc(t('close'))}</button>
@@ -1014,11 +1655,16 @@
       const daysRaw = ov.querySelector('#share-days').value.trim();
       const body = { expires_days: Number(daysRaw) || 30 };
       if (maxRaw) body.max_downloads = Number(maxRaw);
+      const pwVal = ov.querySelector('#share-password').value;
+      if (pwVal) body.password = pwVal;
+      body.allow_download = ov.querySelector('#share-dl').checked;
       try {
         const data = await api(`/api/nodes/${id}/share`, { method: 'POST', json: body });
         const url = data.share.url;
+        const prot = data.share.has_password ? `<div style="font-size:12.5px;color:var(--text-dim);margin-bottom:6px;display:flex;align-items:center;gap:6px">${svg('key')} ${esc(t('sharePassword'))}</div>` : '';
         ov.querySelector('#share-result-box').innerHTML = `
           <div class="share-result">
+            ${prot}
             <input readonly value="${esc(url)}">
             <button class="btn btn-ghost" style="padding:6px 12px" id="copy-share">${esc(t('copyLink'))}</button>
           </div>`;
@@ -1034,7 +1680,7 @@
     };
   }
 
-    /* ============ profile & account ============ */
+    /* Profile and account settings. */
 
   function pwField(name, label, autocomplete) {
     return `
@@ -1417,7 +2063,7 @@
       }
     };
   }
-  /* ============ file viewer / code editor ============ */
+  /* File viewer and built-in code editor. */
 
   const CODE_MODES = {
     js: 'javascript', mjs: 'javascript', cjs: 'javascript', jsx: 'javascript',
@@ -1537,9 +2183,9 @@
     cmLoading = new Promise((resolve, reject) => {
       const l = document.createElement('link');
       l.rel = 'stylesheet';
-      l.href = '/static/vendor/cm/codemirror.bundle.css?v=1';
+      l.href = '/static/vendor/cm/codemirror.bundle.css?v=2';
       const s = document.createElement('script');
-      s.src = '/static/vendor/cm/codemirror.bundle.js?v=1';
+      s.src = '/static/vendor/cm/codemirror.bundle.js?v=2';
       s.onload = () => resolve();
       s.onerror = () => reject(new Error(t('saveFailed')));
       document.head.appendChild(l);
@@ -1547,6 +2193,22 @@
     });
     return cmLoading;
   }
+
+  const wordHint = (cm) => {
+    const cur = cm.getCursor();
+    const start = cm.findWordAt(cur);
+    const word = cm.getRange(start.start, start.end) || '';
+    const words = new Set();
+    const re = /[A-Za-z_][A-Za-z0-9_]*/g;
+    for (let i = 0; i < cm.lineCount(); i++) {
+      const line = cm.getLine(i);
+      let m;
+      while ((m = re.exec(line))) words.add(m[0]);
+    }
+    if (word && !words.has(word)) words.add(word);
+    const list = Array.from(words).filter(w => w !== word).sort().slice(0, 40);
+    return { list, from: start.start, to: start.end };
+  };
 
   async function openEditor(node) {
     if ((node.size_bytes || 0) > 2 * 1024 * 1024) { toast(t('editorTooLarge'), 'error'); return; }
@@ -1617,11 +2279,14 @@
         lineWrapping: false,
         spellcheck: false,
         viewportMargin: Infinity,
+        foldGutter: true,
+        gutters: ['CodeMirror-linenumbers', 'CodeMirror-foldgutter'],
         extraKeys: {
           'Ctrl-S': () => doSave(),
           'Cmd-S': () => doSave(),
           'Ctrl-H': () => cm.execCommand('replace'),
-          'Cmd-H': () => cm.execCommand('replace')
+          'Cmd-H': () => cm.execCommand('replace'),
+          'Ctrl-Space': () => CodeMirror.showHint(cm, wordHint)
         }
       });
       cm.on('change', () => { if (!initLoad && !dirty) markDirty(true); });
