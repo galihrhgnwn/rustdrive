@@ -41,11 +41,12 @@ pub async fn require_auth(state: &AppState, headers: &HeaderMap) -> ApiResult<Au
 }
 
 pub fn check_csrf(headers: &HeaderMap, session: &AuthSession) -> ApiResult<()> {
-    let supplied = headers
-        .get("x-csrf-token")
-        .and_then(|v| v.to_str().ok());
+    let supplied = headers.get("x-csrf-token").and_then(|v| v.to_str().ok());
     match supplied {
-        Some(t) if t.len() == session.csrf.len() && t.as_bytes().ct_eq(session.csrf.as_bytes()).into() => {
+        Some(t)
+            if t.len() == session.csrf.len()
+                && t.as_bytes().ct_eq(session.csrf.as_bytes()).into() =>
+        {
             Ok(())
         }
         _ => Err(ApiError::forbidden("invalid csrf token")),
@@ -54,25 +55,24 @@ pub fn check_csrf(headers: &HeaderMap, session: &AuthSession) -> ApiResult<()> {
 
 pub fn append_session_cookies(resp: &mut Response, session: &str, csrf: &str, state: &AppState) {
     let ttl = state.config.session_ttl_hours * 3600;
-    let sec = if state.config.cookie_secure { "; Secure" } else { "" };
-    let s = format!("{SESSION_COOKIE}={session}; Path=/; HttpOnly; SameSite=Lax; Max-Age={ttl}{sec}");
+    let sec = if state.config.cookie_secure {
+        "; Secure"
+    } else {
+        ""
+    };
+    let s =
+        format!("{SESSION_COOKIE}={session}; Path=/; HttpOnly; SameSite=Lax; Max-Age={ttl}{sec}");
     let c = format!("{CSRF_COOKIE}={csrf}; Path=/; SameSite=Lax; Max-Age={ttl}{sec}");
-    resp.headers_mut().append(
-        header::SET_COOKIE,
-        HeaderValue::from_str(&s).unwrap(),
-    );
-    resp.headers_mut().append(
-        header::SET_COOKIE,
-        HeaderValue::from_str(&c).unwrap(),
-    );
+    resp.headers_mut()
+        .append(header::SET_COOKIE, HeaderValue::from_str(&s).unwrap());
+    resp.headers_mut()
+        .append(header::SET_COOKIE, HeaderValue::from_str(&c).unwrap());
 }
 
 pub fn append_clear_cookie(resp: &mut Response, name: &str) {
     let s = format!("{name}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax");
-    resp.headers_mut().append(
-        header::SET_COOKIE,
-        HeaderValue::from_str(&s).unwrap(),
-    );
+    resp.headers_mut()
+        .append(header::SET_COOKIE, HeaderValue::from_str(&s).unwrap());
 }
 
 pub fn content_disposition(name: &str) -> String {

@@ -125,7 +125,9 @@ pub async fn read_content(
 
     // Binary guard: a NUL byte in the head means this is not editable text.
     if bytes.iter().take(8192).any(|&b| b == 0) {
-        return Err(ApiError::bad_request("binary files cannot be opened in the editor"));
+        return Err(ApiError::bad_request(
+            "binary files cannot be opened in the editor",
+        ));
     }
     let content = String::from_utf8(bytes)
         .map_err(|_| ApiError::bad_request("file is not valid UTF-8 text"))?;
@@ -187,7 +189,9 @@ pub async fn write_content(
     let delta = new_size - old_size;
 
     if delta > 0 {
-        if let Some(available) = crate::admin::settings::quota_available(&state.pool, session.user.id).await? {
+        if let Some(available) =
+            crate::admin::settings::quota_available(&state.pool, session.user.id).await?
+        {
             if available < delta {
                 return Err(ApiError::quota());
             }
@@ -225,7 +229,10 @@ pub async fn write_content(
         .bind(id)
         .fetch_one(&state.pool)
         .await?;
-    Ok(Json(json!({ "node": NodeDto::from(node), "sha256": sha256_hex(body.content.as_bytes()) })).into_response())
+    Ok(
+        Json(json!({ "node": NodeDto::from(node), "sha256": sha256_hex(body.content.as_bytes()) }))
+            .into_response(),
+    )
 }
 
 /// Stream a file inline (no Content-Disposition) for image/PDF/video/audio
@@ -243,11 +250,19 @@ pub async fn media_preview(
         .as_deref()
         .ok_or_else(|| ApiError::internal("file has no stored blob"))?;
     let bytes = tokio::fs::read(state.file_path(stored)).await?;
-    let mime = node.mime_type.as_deref().unwrap_or("application/octet-stream");
+    let mime = node
+        .mime_type
+        .as_deref()
+        .unwrap_or("application/octet-stream");
     let mut resp = Response::new(axum::body::Body::from(bytes));
-    resp.headers_mut().insert(header::CONTENT_TYPE, mime.parse().unwrap());
-    resp.headers_mut().insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
-    resp.headers_mut().insert(header::CACHE_CONTROL, "private, max-age=3600".parse().unwrap());
+    resp.headers_mut()
+        .insert(header::CONTENT_TYPE, mime.parse().unwrap());
+    resp.headers_mut()
+        .insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        "private, max-age=3600".parse().unwrap(),
+    );
     record_recent(&state, session.user.id, node.id).await?;
     Ok(resp)
 }

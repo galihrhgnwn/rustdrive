@@ -31,12 +31,9 @@ pub async fn overview(
 ) -> ApiResult<Response> {
     require_admin(&state, &headers).await?;
 
-    let total_capacity = super::settings::get_i64(
-        &state.pool,
-        super::settings::KEY_MAX_STORAGE_QUOTA_BYTES,
-        0,
-    )
-    .await;
+    let total_capacity =
+        super::settings::get_i64(&state.pool, super::settings::KEY_MAX_STORAGE_QUOTA_BYTES, 0)
+            .await;
     let total_capacity = if total_capacity > 0 {
         total_capacity
     } else {
@@ -49,16 +46,14 @@ pub async fn overview(
     let used: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(quota_used), 0) FROM users")
         .fetch_one(&state.pool)
         .await?;
-    let total_files: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM nodes WHERE kind='file' AND deleted_at IS NULL",
-    )
-    .fetch_one(&state.pool)
-    .await?;
-    let total_folders: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM nodes WHERE kind='folder' AND deleted_at IS NULL",
-    )
-    .fetch_one(&state.pool)
-    .await?;
+    let total_files: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM nodes WHERE kind='file' AND deleted_at IS NULL")
+            .fetch_one(&state.pool)
+            .await?;
+    let total_folders: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM nodes WHERE kind='folder' AND deleted_at IS NULL")
+            .fetch_one(&state.pool)
+            .await?;
 
     // Largest files overall.
     let largest: Vec<(i64, String, String, i64, Option<String>, i64)> = sqlx::query_as(
@@ -115,7 +110,12 @@ pub async fn overview(
     let page = params.page.unwrap_or(1).max(1);
     let per_page = params.per_page.unwrap_or(20).min(100);
     let mut where_sql = String::new();
-    if let Some(s) = params.search.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+    if let Some(s) = params
+        .search
+        .as_ref()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+    {
         where_sql = format!(" WHERE u.username LIKE '%{s}%' OR u.email LIKE '%{s}%'");
     }
     let sort_col = match params.sort.as_deref() {
@@ -194,11 +194,10 @@ pub async fn orphans(State(state): State<AppState>, headers: HeaderMap) -> ApiRe
             disk.insert(name.to_string());
         }
     }
-    let rows: Vec<String> = sqlx::query_scalar(
-        "SELECT stored_name FROM nodes WHERE stored_name IS NOT NULL",
-    )
-    .fetch_all(&state.pool)
-    .await?;
+    let rows: Vec<String> =
+        sqlx::query_scalar("SELECT stored_name FROM nodes WHERE stored_name IS NOT NULL")
+            .fetch_all(&state.pool)
+            .await?;
     for r in &rows {
         disk.remove(r);
     }
@@ -210,7 +209,10 @@ pub async fn orphans(State(state): State<AppState>, headers: HeaderMap) -> ApiRe
             total_bytes += md.len();
         }
     }
-    Ok(Json(json!({ "orphans": orphans, "count": orphans.len(), "total_bytes": total_bytes })).into_response())
+    Ok(
+        Json(json!({ "orphans": orphans, "count": orphans.len(), "total_bytes": total_bytes }))
+            .into_response(),
+    )
 }
 
 pub async fn inspect_file(

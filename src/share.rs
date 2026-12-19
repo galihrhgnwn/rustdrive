@@ -1,9 +1,9 @@
+use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
+use argon2::Argon2;
 use axum::extract::{Form, Path, State};
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
-use argon2::Argon2;
 use chrono::Utc;
 use rand_core::OsRng;
 use serde::Deserialize;
@@ -84,8 +84,10 @@ pub async fn create(
         }
     }
     let days = body.expires_days.unwrap_or(30);
-    if days < 0 || days > 3650 {
-        return Err(ApiError::bad_request("expires_days must be between 0 and 3650"));
+    if !(0..=3650).contains(&days) {
+        return Err(ApiError::bad_request(
+            "expires_days must be between 0 and 3650",
+        ));
     }
     let max_days = crate::admin::settings::get_i64(
         &state.pool,
@@ -99,7 +101,12 @@ pub async fn create(
             "expiration cannot exceed {max_days} days"
         )));
     }
-    if !crate::admin::settings::get_bool(&state.pool, crate::admin::settings::KEY_PUBLIC_SHARING_ENABLED).await {
+    if !crate::admin::settings::get_bool(
+        &state.pool,
+        crate::admin::settings::KEY_PUBLIC_SHARING_ENABLED,
+    )
+    .await
+    {
         return Err(ApiError::forbidden("public sharing is disabled"));
     }
     let password_hash = match &body.password {
@@ -108,11 +115,19 @@ pub async fn create(
                 return Err(ApiError::bad_request("password must be 4-64 characters"));
             }
             let salt = SaltString::generate(&mut OsRng);
-            Some(Argon2::default().hash_password(p.as_bytes(), &salt)?.to_string())
+            Some(
+                Argon2::default()
+                    .hash_password(p.as_bytes(), &salt)?
+                    .to_string(),
+            )
         }
         None => None,
     };
-    let allow_download = if body.allow_download.unwrap_or(true) { 1 } else { 0 };
+    let allow_download = if body.allow_download.unwrap_or(true) {
+        1
+    } else {
+        0
+    };
     let token = random_hex(32);
     let now = Utc::now().timestamp();
     let expires = now + days * 86400;
@@ -204,14 +219,11 @@ fn dead_response(html: bool) -> Response {
             StatusCode::GONE,
             Json(json!({"error": "share is no longer available", "code": "gone"})),
         )
-        .into_response()
+            .into_response()
     }
 }
 
-pub async fn info(
-    State(state): State<AppState>,
-    Path(token): Path<String>,
-) -> ApiResult<Response> {
+pub async fn info(State(state): State<AppState>, Path(token): Path<String>) -> ApiResult<Response> {
     let share = load_share(&state, &token).await?;
     let now = Utc::now().timestamp();
     if !share_alive(&share, now) {
@@ -220,7 +232,9 @@ pub async fn info(
     if node_deleted(&state, share.node_id).await? {
         return Ok(dead_response(false));
     }
-    let left = share.max_downloads.map(|m| (m - share.download_count).max(0));
+    let left = share
+        .max_downloads
+        .map(|m| (m - share.download_count).max(0));
     Ok(Json(json!({
         "file_name": share.file_name,
         "size_bytes": share.size_bytes,
@@ -228,7 +242,8 @@ pub async fn info(
         "expired": false,
         "protected": share.password_hash.is_some(),
         "allow_download": share.allow_download != 0
-    })).into_response())
+    }))
+    .into_response())
 }
 
 fn escape_html(s: &str) -> String {
@@ -239,10 +254,7 @@ fn escape_html(s: &str) -> String {
         .replace('\'', "&#39;")
 }
 
-pub async fn page(
-    State(state): State<AppState>,
-    Path(token): Path<String>,
-) -> ApiResult<Response> {
+pub async fn page(State(state): State<AppState>, Path(token): Path<String>) -> ApiResult<Response> {
     let share = load_share(&state, &token).await?;
     let now = Utc::now().timestamp();
     if !share_alive(&share, now) {
@@ -279,7 +291,8 @@ pub async fn page(
         header::CONTENT_TYPE,
         HeaderValue::from_static("text/html; charset=utf-8"),
     );
-    resp.headers_mut().insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
+    resp.headers_mut()
+        .insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
     Ok(resp)
 }
 
@@ -303,7 +316,11 @@ pub async fn download_protected(
     download_impl(&state, &token, body.password.as_deref()).await
 }
 
-async fn download_impl(state: &AppState, token: &str, password: Option<&str>) -> ApiResult<Response> {
+async fn download_impl(
+    state: &AppState,
+    token: &str,
+    password: Option<&str>,
+) -> ApiResult<Response> {
     let share = load_share(state, token).await?;
     let now = Utc::now().timestamp();
     if !share_alive(&share, now) {
@@ -313,7 +330,9 @@ async fn download_impl(state: &AppState, token: &str, password: Option<&str>) ->
         return Ok(dead_response(false));
     }
     if share.allow_download == 0 {
-        return Err(ApiError::forbidden("downloading is disabled for this share"));
+        return Err(ApiError::forbidden(
+            "downloading is disabled for this share",
+        ));
     }
     if let Some(hash) = &share.password_hash {
         let pw = password.ok_or_else(|| {
@@ -324,7 +343,10 @@ async fn download_impl(state: &AppState, token: &str, password: Option<&str>) ->
             )
         })?;
         let parsed = PasswordHash::new(hash).map_err(|_| ApiError::unauthorized())?;
-        if Argon2::default().verify_password(pw.as_bytes(), &parsed).is_err() {
+        if Argon2::default()
+            .verify_password(pw.as_bytes(), &parsed)
+            .is_err()
+        {
             return Err(ApiError::new(
                 StatusCode::UNAUTHORIZED,
                 "wrong_password",
@@ -351,13 +373,13 @@ async fn download_impl(state: &AppState, token: &str, password: Option<&str>) ->
     }
 
     let _ = crate::admin::audit::record(
-        &state,
+        state,
         None,
         Some("anonymous"),
         crate::admin::audit::ACTION_FILE_DOWNLOAD,
         Some("share"),
         Some(token),
-        Some(&name),
+        Some(name.as_str()),
         "success",
         None,
         None,
@@ -368,15 +390,20 @@ async fn download_impl(state: &AppState, token: &str, password: Option<&str>) ->
     let path = state.file_path(&stored);
     let file = tokio::fs::File::open(&path).await?;
     let body = axum::body::Body::from_stream(ReaderStream::new(file));
-    let mime = mime_guess::from_path(&name).first().map(|m| m.to_string()).unwrap_or_else(|| "application/octet-stream".to_string());
+    let mime = mime_guess::from_path(&name)
+        .first()
+        .map(|m| m.to_string())
+        .unwrap_or_else(|| "application/octet-stream".to_string());
     let mut resp = Response::new(body);
-    resp.headers_mut().insert(header::CONTENT_TYPE, mime.parse().unwrap());
+    resp.headers_mut()
+        .insert(header::CONTENT_TYPE, mime.parse().unwrap());
     resp.headers_mut().insert(
         header::CONTENT_DISPOSITION,
         content_disposition(&name).parse().unwrap(),
     );
     resp.headers_mut()
         .insert(header::CONTENT_LENGTH, size.to_string().parse().unwrap());
-    resp.headers_mut().insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
+    resp.headers_mut()
+        .insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
     Ok(resp)
 }

@@ -25,9 +25,12 @@ async fn spawn() -> TestServer {
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
         let l = tokio::net::TcpListener::from_std(listener).unwrap();
-        axum::serve(l, app.into_make_service_with_connect_info::<std::net::SocketAddr>())
-            .await
-            .expect("server");
+        axum::serve(
+            l,
+            app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .await
+        .expect("server");
     });
     tokio::time::sleep(Duration::from_millis(200)).await;
     TestServer {
@@ -44,7 +47,10 @@ fn parse_set_cookies(resp: &reqwest::Response) -> HashMap<String, String> {
             if let Some((k, val)) = s.split_once('=') {
                 let name = k.trim();
                 if name == "session" || name == "csrf" {
-                    map.insert(name.to_string(), val.split(';').next().unwrap_or("").to_string());
+                    map.insert(
+                        name.to_string(),
+                        val.split(';').next().unwrap_or("").to_string(),
+                    );
                 }
             }
         }
@@ -59,7 +65,11 @@ fn cookie_header(map: &HashMap<String, String>) -> String {
         .join("; ")
 }
 
-async fn register(client: &Client, base: &str, username: &str) -> (reqwest::StatusCode, HashMap<String, String>) {
+async fn register(
+    client: &Client,
+    base: &str,
+    username: &str,
+) -> (reqwest::StatusCode, HashMap<String, String>) {
     let resp = client
         .post(format!("{base}/api/auth/register"))
         .json(&json!({
@@ -75,7 +85,12 @@ async fn register(client: &Client, base: &str, username: &str) -> (reqwest::Stat
     (status, cookies)
 }
 
-async fn login(client: &Client, base: &str, identifier: &str, password: &str) -> (reqwest::StatusCode, HashMap<String, String>) {
+async fn login(
+    client: &Client,
+    base: &str,
+    identifier: &str,
+    password: &str,
+) -> (reqwest::StatusCode, HashMap<String, String>) {
     let resp = client
         .post(format!("{base}/api/auth/login"))
         .json(&json!({"identifier": identifier, "password": password}))
@@ -87,7 +102,14 @@ async fn login(client: &Client, base: &str, identifier: &str, password: &str) ->
     (status, cookies)
 }
 
-async fn upload(client: &Client, base: &str, cookie: &str, csrf: &str, name: &str, bytes: &[u8]) -> reqwest::StatusCode {
+async fn upload(
+    client: &Client,
+    base: &str,
+    cookie: &str,
+    csrf: &str,
+    name: &str,
+    bytes: &[u8],
+) -> reqwest::StatusCode {
     let form = reqwest::multipart::Form::new().part(
         "file",
         reqwest::multipart::Part::bytes(bytes.to_vec())
@@ -237,16 +259,28 @@ async fn full_flow() {
     let token = sh["share"]["token"].as_str().unwrap().to_string();
 
     // Public page
-    let r = c.get(format!("{}/s/{token}", srv.base)).send().await.unwrap();
+    let r = c
+        .get(format!("{}/s/{token}", srv.base))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), 200);
     let html = r.text().await.unwrap();
     assert!(html.contains("b.txt"));
 
     // Public download consumes the single allowed download
-    let r = c.get(format!("{}/s/{token}/download", srv.base)).send().await.unwrap();
+    let r = c
+        .get(format!("{}/s/{token}/download", srv.base))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), 200);
     assert_eq!(r.text().await.unwrap(), "hello world");
-    let r = c.get(format!("{}/s/{token}/download", srv.base)).send().await.unwrap();
+    let r = c
+        .get(format!("{}/s/{token}/download", srv.base))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), 410);
 
     // Copy
@@ -314,7 +348,11 @@ async fn auth_failures_and_csrf() {
     assert_eq!(status, 401);
 
     // Unauthenticated requests
-    let r = c.get(format!("{}/api/browse", srv.base)).send().await.unwrap();
+    let r = c
+        .get(format!("{}/api/browse", srv.base))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), 401);
 
     // Need valid login cookies for CSRF test
@@ -399,7 +437,11 @@ async fn share_expiry() {
     let sh: Value = r.json().await.unwrap();
     let token = sh["share"]["token"].as_str().unwrap().to_string();
 
-    let r = c.get(format!("{}/s/{token}/download", srv.base)).send().await.unwrap();
+    let r = c
+        .get(format!("{}/s/{token}/download", srv.base))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), 410);
 }
 
@@ -451,7 +493,9 @@ async fn folder_move_cycle_rejected() {
                 .send()
                 .await
                 .unwrap();
-            r.json::<Value>().await.unwrap()["node"]["id"].as_i64().unwrap()
+            r.json::<Value>().await.unwrap()["node"]["id"]
+                .as_i64()
+                .unwrap()
         }
     };
 
@@ -497,7 +541,9 @@ async fn account_update_flow() {
         .header("Cookie", &cookie)
         .header("X-CSRF-Token", &csrf)
         .json(&json!({"username": "ava2"}))
-        .send().await.unwrap();
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), 200);
     let v: Value = r.json().await.unwrap();
     assert_eq!(v["user"]["username"], "ava2");
@@ -508,7 +554,9 @@ async fn account_update_flow() {
         .header("Cookie", &cookie)
         .header("X-CSRF-Token", &csrf)
         .json(&json!({"username": "ab"}))
-        .send().await.unwrap();
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), 400);
 
     // Second account to test conflicts.
@@ -523,7 +571,9 @@ async fn account_update_flow() {
         .header("Cookie", &other_cookie)
         .header("X-CSRF-Token", &other_csrf)
         .json(&json!({"username": "ava2"}))
-        .send().await.unwrap();
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), 409);
 
     // Change email.
@@ -532,7 +582,9 @@ async fn account_update_flow() {
         .header("Cookie", &cookie)
         .header("X-CSRF-Token", &csrf)
         .json(&json!({"email": "ava2@example.com"}))
-        .send().await.unwrap();
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), 200);
 
     // Duplicate email conflict.
@@ -541,7 +593,9 @@ async fn account_update_flow() {
         .header("Cookie", &cookie)
         .header("X-CSRF-Token", &csrf)
         .json(&json!({"email": "zoe@example.com"}))
-        .send().await.unwrap();
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), 409);
 
     // Wrong current password.
@@ -550,7 +604,9 @@ async fn account_update_flow() {
         .header("Cookie", &cookie)
         .header("X-CSRF-Token", &csrf)
         .json(&json!({"current_password": "nope", "new_password": "newsecret123"}))
-        .send().await.unwrap();
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), 400);
 
     // Short new password.
@@ -559,7 +615,9 @@ async fn account_update_flow() {
         .header("Cookie", &cookie)
         .header("X-CSRF-Token", &csrf)
         .json(&json!({"current_password": "secret123", "new_password": "short"}))
-        .send().await.unwrap();
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), 400);
 
     // Valid password change.
@@ -568,7 +626,9 @@ async fn account_update_flow() {
         .header("Cookie", &cookie)
         .header("X-CSRF-Token", &csrf)
         .json(&json!({"current_password": "secret123", "new_password": "newsecret123"}))
-        .send().await.unwrap();
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), 204);
 
     // Old password is rejected, new password works.
@@ -601,7 +661,9 @@ async fn avatar_upload_flow() {
         .header("Cookie", &cookie)
         .header("X-CSRF-Token", &csrf)
         .multipart(form)
-        .send().await.unwrap();
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), 400);
 
     // Minimal WebP with a valid RIFF/WEBP container.
@@ -624,7 +686,9 @@ async fn avatar_upload_flow() {
         .header("Cookie", &cookie)
         .header("X-CSRF-Token", &csrf)
         .multipart(form)
-        .send().await.unwrap();
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), 200);
     let v: Value = r.json().await.unwrap();
     assert!(v["user"]["avatar_url"].is_string());
@@ -633,13 +697,19 @@ async fn avatar_upload_flow() {
     let r = c
         .get(format!("{}/api/me/avatar", srv.base))
         .header("Cookie", &cookie)
-        .send().await.unwrap();
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), 200);
     assert_eq!(r.headers().get("content-type").unwrap(), "image/webp");
     assert_eq!(r.bytes().await.unwrap().as_ref(), webp.as_slice());
 
     // Unauthenticated access is rejected.
-    let r = c.get(format!("{}/api/me/avatar", srv.base)).send().await.unwrap();
+    let r = c
+        .get(format!("{}/api/me/avatar", srv.base))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), 401);
 }
 
@@ -735,11 +805,9 @@ async fn editor_rejects_binary() {
     let cookie = cookie_header(&cookies);
 
     let png: Vec<u8> = vec![
-        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82,
-        0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137,
-        0, 0, 0, 11, 73, 68, 65, 84, 120, 156, 99, 96, 0, 2, 0, 0,
-        5, 0, 1, 122, 94, 171, 63, 0, 0, 0, 0, 73, 69, 78, 68,
-        174, 66, 96, 130,
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6,
+        0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 11, 73, 68, 65, 84, 120, 156, 99, 96, 0, 2, 0, 0, 5, 0,
+        1, 122, 94, 171, 63, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
     ];
     let form = reqwest::multipart::Form::new().part(
         "file",
@@ -771,7 +839,6 @@ async fn editor_rejects_binary() {
     assert_eq!(v["code"], "invalid_input");
 }
 
-
 #[tokio::test]
 async fn trash_flow() {
     let srv = spawn().await;
@@ -793,9 +860,13 @@ async fn trash_flow() {
             .header("Cookie", &cookie)
             .header("X-CSRF-Token", &csrf)
             .multipart(form)
-            .send().await.unwrap();
+            .send()
+            .await
+            .unwrap();
         assert_eq!(r.status(), 201);
-        r.json::<Value>().await.unwrap()["node"]["id"].as_i64().unwrap()
+        r.json::<Value>().await.unwrap()["node"]["id"]
+            .as_i64()
+            .unwrap()
     };
 
     // Delete moves to trash (soft delete).
@@ -803,20 +874,30 @@ async fn trash_flow() {
         .delete(format!("{}/api/nodes/{fid}", srv.base))
         .header("Cookie", &cookie)
         .header("X-CSRF-Token", &csrf)
-        .send().await.unwrap();
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), 200);
     let v: Value = r.json().await.unwrap();
     assert_eq!(v["deleted"].as_u64().unwrap(), 1);
 
     // Root browse no longer shows it.
-    let r = c.get(format!("{}/api/browse", srv.base))
-        .header("Cookie", &cookie).send().await.unwrap();
+    let r = c
+        .get(format!("{}/api/browse", srv.base))
+        .header("Cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
     let br: Value = r.json().await.unwrap();
     assert_eq!(br["items"].as_array().unwrap().len(), 0);
 
     // Trash lists it.
-    let r = c.get(format!("{}/api/trash", srv.base))
-        .header("Cookie", &cookie).send().await.unwrap();
+    let r = c
+        .get(format!("{}/api/trash", srv.base))
+        .header("Cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
     let tr: Value = r.json().await.unwrap();
     assert_eq!(tr["items"].as_array().unwrap().len(), 1);
 
@@ -825,10 +906,16 @@ async fn trash_flow() {
         .post(format!("{}/api/nodes/{fid}/restore", srv.base))
         .header("Cookie", &cookie)
         .header("X-CSRF-Token", &csrf)
-        .send().await.unwrap();
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), 200);
-    let r = c.get(format!("{}/api/browse", srv.base))
-        .header("Cookie", &cookie).send().await.unwrap();
+    let r = c
+        .get(format!("{}/api/browse", srv.base))
+        .header("Cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
     let br: Value = r.json().await.unwrap();
     assert_eq!(br["items"].as_array().unwrap().len(), 1);
 
@@ -837,15 +924,23 @@ async fn trash_flow() {
         .delete(format!("{}/api/nodes/{fid}", srv.base))
         .header("Cookie", &cookie)
         .header("X-CSRF-Token", &csrf)
-        .send().await.unwrap();
+        .send()
+        .await
+        .unwrap();
     let r = c
         .post(format!("{}/api/nodes/{fid}/purge", srv.base))
         .header("Cookie", &cookie)
         .header("X-CSRF-Token", &csrf)
-        .send().await.unwrap();
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), 204);
-    let r = c.get(format!("{}/api/trash", srv.base))
-        .header("Cookie", &cookie).send().await.unwrap();
+    let r = c
+        .get(format!("{}/api/trash", srv.base))
+        .header("Cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
     let tr: Value = r.json().await.unwrap();
     assert_eq!(tr["items"].as_array().unwrap().len(), 0);
 }
@@ -871,9 +966,13 @@ async fn favorites_recent_flow() {
             .header("Cookie", &cookie)
             .header("X-CSRF-Token", &csrf)
             .multipart(form)
-            .send().await.unwrap();
+            .send()
+            .await
+            .unwrap();
         assert_eq!(r.status(), 201);
-        r.json::<Value>().await.unwrap()["node"]["id"].as_i64().unwrap()
+        r.json::<Value>().await.unwrap()["node"]["id"]
+            .as_i64()
+            .unwrap()
     };
 
     // Add favorite.
@@ -881,22 +980,36 @@ async fn favorites_recent_flow() {
         .post(format!("{}/api/nodes/{fid}/favorite", srv.base))
         .header("Cookie", &cookie)
         .header("X-CSRF-Token", &csrf)
-        .send().await.unwrap();
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), 204);
 
-    let r = c.get(format!("{}/api/favorites", srv.base))
-        .header("Cookie", &cookie).send().await.unwrap();
+    let r = c
+        .get(format!("{}/api/favorites", srv.base))
+        .header("Cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
     let f: Value = r.json().await.unwrap();
     let favs = f["items"].as_array().unwrap();
     assert_eq!(favs.len(), 1);
     assert_eq!(favs[0]["id"].as_i64().unwrap(), fid);
 
     // Opening content records recent.
-    let r = c.get(format!("{}/api/nodes/{fid}/content", srv.base))
-        .header("Cookie", &cookie).send().await.unwrap();
+    let r = c
+        .get(format!("{}/api/nodes/{fid}/content", srv.base))
+        .header("Cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), 200);
-    let r = c.get(format!("{}/api/recent", srv.base))
-        .header("Cookie", &cookie).send().await.unwrap();
+    let r = c
+        .get(format!("{}/api/recent", srv.base))
+        .header("Cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
     let rc: Value = r.json().await.unwrap();
     let recents = rc["items"].as_array().unwrap();
     assert_eq!(recents.len(), 1);
@@ -907,10 +1020,16 @@ async fn favorites_recent_flow() {
         .delete(format!("{}/api/nodes/{fid}/favorite", srv.base))
         .header("Cookie", &cookie)
         .header("X-CSRF-Token", &csrf)
-        .send().await.unwrap();
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), 204);
-    let r = c.get(format!("{}/api/favorites", srv.base))
-        .header("Cookie", &cookie).send().await.unwrap();
+    let r = c
+        .get(format!("{}/api/favorites", srv.base))
+        .header("Cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
     let f: Value = r.json().await.unwrap();
     assert_eq!(f["items"].as_array().unwrap().len(), 0);
 }
@@ -936,9 +1055,13 @@ async fn versions_flow() {
             .header("Cookie", &cookie)
             .header("X-CSRF-Token", &csrf)
             .multipart(form)
-            .send().await.unwrap();
+            .send()
+            .await
+            .unwrap();
         assert_eq!(r.status(), 201);
-        r.json::<Value>().await.unwrap()["node"]["id"].as_i64().unwrap()
+        r.json::<Value>().await.unwrap()["node"]["id"]
+            .as_i64()
+            .unwrap()
     };
 
     let save = |content: String| {
@@ -951,15 +1074,21 @@ async fn versions_flow() {
                 .header("Cookie", &cookie)
                 .header("X-CSRF-Token", &csrf)
                 .json(&json!({"content": content}))
-                .send().await.unwrap()
+                .send()
+                .await
+                .unwrap()
                 .status()
         }
     };
     assert_eq!(save("v2".to_string()).await, 200);
     assert_eq!(save("v3".to_string()).await, 200);
 
-    let r = c.get(format!("{}/api/nodes/{fid}/versions", srv.base))
-        .header("Cookie", &cookie).send().await.unwrap();
+    let r = c
+        .get(format!("{}/api/nodes/{fid}/versions", srv.base))
+        .header("Cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
     let v: Value = r.json().await.unwrap();
     let versions = v["versions"].as_array().unwrap();
     assert!(versions.len() >= 2);
@@ -970,10 +1099,16 @@ async fn versions_flow() {
         .post(format!("{}/api/nodes/{fid}/versions/{vid}", srv.base))
         .header("Cookie", &cookie)
         .header("X-CSRF-Token", &csrf)
-        .send().await.unwrap();
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), 200);
-    let r = c.get(format!("{}/api/nodes/{fid}/content", srv.base))
-        .header("Cookie", &cookie).send().await.unwrap();
+    let r = c
+        .get(format!("{}/api/nodes/{fid}/content", srv.base))
+        .header("Cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
     let cv: Value = r.json().await.unwrap();
     assert_eq!(cv["content"], "v1");
 }
@@ -999,9 +1134,13 @@ async fn share_password_flow() {
             .header("Cookie", &cookie)
             .header("X-CSRF-Token", &csrf)
             .multipart(form)
-            .send().await.unwrap();
+            .send()
+            .await
+            .unwrap();
         assert_eq!(r.status(), 201);
-        r.json::<Value>().await.unwrap()["node"]["id"].as_i64().unwrap()
+        r.json::<Value>().await.unwrap()["node"]["id"]
+            .as_i64()
+            .unwrap()
     };
 
     let r = c
@@ -1009,22 +1148,36 @@ async fn share_password_flow() {
         .header("Cookie", &cookie)
         .header("X-CSRF-Token", &csrf)
         .json(&json!({"password": "hunter2", "allow_download": true}))
-        .send().await.unwrap();
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), 201);
     let sh: Value = r.json().await.unwrap();
     let token = sh["share"]["token"].as_str().unwrap().to_string();
     assert_eq!(sh["share"]["has_password"], true);
 
     // GET without password -> 401.
-    let r = c.get(format!("{}/s/{token}/download", srv.base)).send().await.unwrap();
+    let r = c
+        .get(format!("{}/s/{token}/download", srv.base))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), 401);
     // Wrong password -> 401.
-    let r = c.post(format!("{}/s/{token}/download", srv.base))
-        .form(&[("password", "wrong")]).send().await.unwrap();
+    let r = c
+        .post(format!("{}/s/{token}/download", srv.base))
+        .form(&[("password", "wrong")])
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), 401);
     // Correct password -> 200 and content.
-    let r = c.post(format!("{}/s/{token}/download", srv.base))
-        .form(&[("password", "hunter2")]).send().await.unwrap();
+    let r = c
+        .post(format!("{}/s/{token}/download", srv.base))
+        .form(&[("password", "hunter2")])
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), 200);
     assert_eq!(r.text().await.unwrap(), "secret");
 }
@@ -1043,9 +1196,13 @@ async fn create_file_flow() {
         .header("Cookie", &cookie)
         .header("X-CSRF-Token", &csrf)
         .json(&json!({"name": "proj"}))
-        .send().await.unwrap();
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), 201);
-    let fid = r.json::<Value>().await.unwrap()["node"]["id"].as_i64().unwrap();
+    let fid = r.json::<Value>().await.unwrap()["node"]["id"]
+        .as_i64()
+        .unwrap();
 
     // Create an empty file inside the folder.
     let r = c
@@ -1053,7 +1210,9 @@ async fn create_file_flow() {
         .header("Cookie", &cookie)
         .header("X-CSRF-Token", &csrf)
         .json(&json!({"name": "a.rs", "parent_id": fid}))
-        .send().await.unwrap();
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), 201);
     let node = r.json::<Value>().await.unwrap();
     let nid = node["node"]["id"].as_i64().unwrap();
@@ -1062,22 +1221,33 @@ async fn create_file_flow() {
     assert_eq!(node["node"]["parent_id"].as_i64().unwrap(), fid);
 
     // It shows up when browsing the folder.
-    let r = c.get(format!("{}/api/browse?folder_id={fid}", srv.base))
-        .header("Cookie", &cookie).send().await.unwrap();
+    let r = c
+        .get(format!("{}/api/browse?folder_id={fid}", srv.base))
+        .header("Cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
     let br: Value = r.json().await.unwrap();
     let items = br["items"].as_array().unwrap();
     assert_eq!(items.len(), 1);
     assert_eq!(items[0]["name"], "a.rs");
 
     // It can be edited like any uploaded file.
-    let r = c.put(format!("{}/api/nodes/{nid}/content", srv.base))
+    let r = c
+        .put(format!("{}/api/nodes/{nid}/content", srv.base))
         .header("Cookie", &cookie)
         .header("X-CSRF-Token", &csrf)
         .json(&json!({"content": "fn main() {}"}))
-        .send().await.unwrap();
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), 200);
-    let r = c.get(format!("{}/api/nodes/{nid}/content", srv.base))
-        .header("Cookie", &cookie).send().await.unwrap();
+    let r = c
+        .get(format!("{}/api/nodes/{nid}/content", srv.base))
+        .header("Cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
     let v: Value = r.json().await.unwrap();
     assert_eq!(v["content"], "fn main() {}");
 }
@@ -1095,14 +1265,18 @@ async fn upload_with_parent_flow() {
         .header("Cookie", &cookie)
         .header("X-CSRF-Token", &csrf)
         .json(&json!({"name": "docs"}))
-        .send().await.unwrap();
-    let fid = r.json::<Value>().await.unwrap()["node"]["id"].as_i64().unwrap();
+        .send()
+        .await
+        .unwrap();
+    let fid = r.json::<Value>().await.unwrap()["node"]["id"]
+        .as_i64()
+        .unwrap();
 
     let form = reqwest::multipart::Form::new()
         .text("parent_id", fid.to_string())
         .part(
             "file",
-            reqwest::multipart::Part::bytes(b"hello" .to_vec())
+            reqwest::multipart::Part::bytes(b"hello".to_vec())
                 .file_name("hello.txt")
                 .mime_str("text/plain")
                 .unwrap(),
@@ -1112,14 +1286,20 @@ async fn upload_with_parent_flow() {
         .header("Cookie", &cookie)
         .header("X-CSRF-Token", &csrf)
         .multipart(form)
-        .send().await.unwrap();
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), 201);
     let v: Value = r.json().await.unwrap();
     let nid = v["node"]["id"].as_i64().unwrap();
     assert_eq!(v["node"]["parent_id"].as_i64().unwrap(), fid);
 
-    let r = c.get(format!("{}/api/browse?folder_id={fid}", srv.base))
-        .header("Cookie", &cookie).send().await.unwrap();
+    let r = c
+        .get(format!("{}/api/browse?folder_id={fid}", srv.base))
+        .header("Cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
     let br: Value = r.json().await.unwrap();
     let items = br["items"].as_array().unwrap();
     assert_eq!(items.len(), 1);

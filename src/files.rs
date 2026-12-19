@@ -41,7 +41,12 @@ async fn ensure_folder(state: &AppState, user_id: i64, id: i64) -> ApiResult<()>
 }
 
 /// True when `node_id` is inside `parent_id`'s ancestor chain (or equals it).
-async fn is_ancestor(state: &AppState, user_id: i64, node_id: i64, parent_id: i64) -> ApiResult<bool> {
+async fn is_ancestor(
+    state: &AppState,
+    user_id: i64,
+    node_id: i64,
+    parent_id: i64,
+) -> ApiResult<bool> {
     let mut cur = Some(parent_id);
     for _ in 0..1024 {
         let id = match cur {
@@ -51,11 +56,12 @@ async fn is_ancestor(state: &AppState, user_id: i64, node_id: i64, parent_id: i6
         if id == node_id {
             return Ok(true);
         }
-        let pid: Option<Option<i64>> = sqlx::query_scalar("SELECT parent_id FROM nodes WHERE id = ? AND user_id = ?")
-            .bind(id)
-            .bind(user_id)
-            .fetch_optional(&state.pool)
-            .await?;
+        let pid: Option<Option<i64>> =
+            sqlx::query_scalar("SELECT parent_id FROM nodes WHERE id = ? AND user_id = ?")
+                .bind(id)
+                .bind(user_id)
+                .fetch_optional(&state.pool)
+                .await?;
         cur = pid.flatten();
     }
     Ok(true)
@@ -93,7 +99,9 @@ pub async fn create_file(
     let stored = random_hex(16);
     let blob_path = state.file_path(&stored);
     tokio::fs::write(&blob_path, b"").await?;
-    let allowed = crate::admin::settings::get(&state.pool, crate::admin::settings::KEY_ALLOWED_EXTENSIONS).await;
+    let allowed =
+        crate::admin::settings::get(&state.pool, crate::admin::settings::KEY_ALLOWED_EXTENSIONS)
+            .await;
     if !allowed.trim().is_empty() {
         let ext = std::path::Path::new(body.name.trim())
             .extension()
@@ -106,7 +114,9 @@ pub async fn create_file(
             .any(|a| a.eq_ignore_ascii_case(&ext));
         if !ok {
             let _ = tokio::fs::remove_file(&blob_path).await;
-            return Err(ApiError::bad_request(format!("file type .{ext} is not allowed")));
+            return Err(ApiError::bad_request(format!(
+                "file type .{ext} is not allowed"
+            )));
         }
     }
     let now = Utc::now().timestamp();
@@ -215,17 +225,15 @@ pub async fn upload(
     let mut parent_id: Option<i64> = None;
     let field = loop {
         match multipart.next_field().await? {
-            Some(f) => {
-                match f.name().unwrap_or("") {
-                    "parent_id" => {
-                        if let Ok(t) = f.text().await {
-                            parent_id = t.trim().parse::<i64>().ok();
-                        }
+            Some(f) => match f.name().unwrap_or("") {
+                "parent_id" => {
+                    if let Ok(t) = f.text().await {
+                        parent_id = t.trim().parse::<i64>().ok();
                     }
-                    "file" => break Some(f),
-                    _ => {}
                 }
-            }
+                "file" => break Some(f),
+                _ => {}
+            },
             None => break None,
         }
     };
@@ -276,7 +284,9 @@ pub async fn upload(
     drop(tmp);
 
     // Enforce the admin-configured allowed-extension list when one is set.
-    let allowed = crate::admin::settings::get(&state.pool, crate::admin::settings::KEY_ALLOWED_EXTENSIONS).await;
+    let allowed =
+        crate::admin::settings::get(&state.pool, crate::admin::settings::KEY_ALLOWED_EXTENSIONS)
+            .await;
     if !allowed.trim().is_empty() {
         let ext = std::path::Path::new(&name)
             .extension()
@@ -289,7 +299,9 @@ pub async fn upload(
             .any(|a| a.eq_ignore_ascii_case(&ext));
         if !ok {
             let _ = tokio::fs::remove_file(&tmp_path).await;
-            return Err(ApiError::bad_request(format!("file type .{ext} is not allowed")));
+            return Err(ApiError::bad_request(format!(
+                "file type .{ext} is not allowed"
+            )));
         }
     }
 
@@ -418,11 +430,12 @@ pub async fn browse(
                 Some(i) => i,
                 None => break,
             };
-            let node: Option<Node> = sqlx::query_as("SELECT * FROM nodes WHERE id = ? AND user_id = ?")
-                .bind(id)
-                .bind(session.user.id)
-                .fetch_optional(&state.pool)
-                .await?;
+            let node: Option<Node> =
+                sqlx::query_as("SELECT * FROM nodes WHERE id = ? AND user_id = ?")
+                    .bind(id)
+                    .bind(session.user.id)
+                    .fetch_optional(&state.pool)
+                    .await?;
             match node {
                 Some(n) => {
                     path.insert(0, json!({ "id": n.id, "name": n.name }));
@@ -437,7 +450,8 @@ pub async fn browse(
         "items": items,
         "path": path,
         "quota": {"used": session.user.quota_used, "total": session.user.quota_bytes}
-    })).into_response())
+    }))
+    .into_response())
 }
 
 #[derive(Deserialize, Default)]
@@ -463,7 +477,9 @@ pub async fn search(
     let session = require_auth(&state, &headers).await?;
     let term = q.q.as_deref().unwrap_or("").trim();
     if term.len() > 100 {
-        return Err(ApiError::bad_request("search term must be at most 100 characters"));
+        return Err(ApiError::bad_request(
+            "search term must be at most 100 characters",
+        ));
     }
     let mut rows: Vec<Node> = sqlx::query_as(
         "SELECT * FROM nodes WHERE user_id = ? AND kind = 'file' AND deleted_at IS NULL \n         ORDER BY updated_at DESC LIMIT 2000",
@@ -479,7 +495,11 @@ pub async fn search(
     if let Some(ext) = q.ext.as_deref().map(str::trim).filter(|e| !e.is_empty()) {
         let e = ext.trim_start_matches('.').to_lowercase();
         rows.retain(|n| {
-            n.name.rsplit('.').next().map(|x| x.eq_ignore_ascii_case(&e)).unwrap_or(false)
+            n.name
+                .rsplit('.')
+                .next()
+                .map(|x| x.eq_ignore_ascii_case(&e))
+                .unwrap_or(false)
         });
     }
     if let Some(cat) = q.ftype.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
@@ -509,12 +529,18 @@ pub async fn search(
             if n.size_bytes > 512 * 1024 {
                 continue;
             }
-            let Some(stored) = n.stored_name.as_deref() else { continue };
-            let Ok(bytes) = tokio::fs::read(state.file_path(stored)).await else { continue };
+            let Some(stored) = n.stored_name.as_deref() else {
+                continue;
+            };
+            let Ok(bytes) = tokio::fs::read(state.file_path(stored)).await else {
+                continue;
+            };
             if bytes.iter().take(8192).any(|&b| b == 0) {
                 continue;
             }
-            let Ok(text) = String::from_utf8(bytes) else { continue };
+            let Ok(text) = String::from_utf8(bytes) else {
+                continue;
+            };
             if needle.is_empty() || text.to_lowercase().contains(&needle) {
                 hits.push(n.clone());
             }
@@ -523,9 +549,13 @@ pub async fn search(
     }
 
     let sort_field = q.sort.as_deref().unwrap_or("updated");
-    let desc = q.order.as_deref().map(|o| o.eq_ignore_ascii_case("desc")).unwrap_or(true);
+    let desc = q
+        .order
+        .as_deref()
+        .map(|o| o.eq_ignore_ascii_case("desc"))
+        .unwrap_or(true);
     match sort_field {
-        "name" => rows.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase())),
+        "name" => rows.sort_by_key(|n| n.name.to_lowercase()),
         "size" => rows.sort_by_key(|n| n.size_bytes),
         _ => rows.sort_by_key(|n| n.updated_at),
     }
@@ -592,7 +622,11 @@ pub async fn patch_node(
     Ok(Json(json!({ "node": dto })).into_response())
 }
 
-pub(crate) async fn collect_subtree_files(state: &AppState, user_id: i64, root: i64) -> ApiResult<Vec<Node>> {
+pub(crate) async fn collect_subtree_files(
+    state: &AppState,
+    user_id: i64,
+    root: i64,
+) -> ApiResult<Vec<Node>> {
     // Ordered by depth so the parent mapping is computed level by level.
     let rows: Vec<Node> = sqlx::query_as(
         "WITH RECURSIVE sub(id) AS (\n            SELECT id FROM nodes WHERE id = ? AND user_id = ?\n            UNION ALL\n            SELECT n.id FROM nodes n JOIN sub s ON n.parent_id = s.id\n            WHERE n.user_id = ?\n         )\n         SELECT * FROM nodes WHERE id IN (SELECT id FROM sub) ORDER BY id",
@@ -681,16 +715,23 @@ pub async fn download(
     let file = tokio::fs::File::open(&path).await?;
     let stream = ReaderStream::new(file);
     let body = axum::body::Body::from_stream(stream);
-    let mime = node.mime_type.as_deref().unwrap_or("application/octet-stream");
+    let mime = node
+        .mime_type
+        .as_deref()
+        .unwrap_or("application/octet-stream");
     let mut resp = Response::new(body);
-    resp.headers_mut().insert(header::CONTENT_TYPE, mime.parse().unwrap());
+    resp.headers_mut()
+        .insert(header::CONTENT_TYPE, mime.parse().unwrap());
     resp.headers_mut().insert(
         header::CONTENT_DISPOSITION,
         content_disposition(&node.name).parse().unwrap(),
     );
+    resp.headers_mut().insert(
+        header::CONTENT_LENGTH,
+        node.size_bytes.to_string().parse().unwrap(),
+    );
     resp.headers_mut()
-        .insert(header::CONTENT_LENGTH, node.size_bytes.to_string().parse().unwrap());
-    resp.headers_mut().insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
+        .insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
     Ok(resp)
 }
 
@@ -714,7 +755,9 @@ pub async fn copy_node(
         files_in_subtree(&state, session.user.id, node.id).await?
     };
     if top_bytes > 0 {
-        if let Some(available) = crate::admin::settings::quota_available(&state.pool, session.user.id).await? {
+        if let Some(available) =
+            crate::admin::settings::quota_available(&state.pool, session.user.id).await?
+        {
             if available < top_bytes {
                 return Err(ApiError::quota());
             }
@@ -727,14 +770,11 @@ pub async fn copy_node(
 
     // files come ordered by id, so parents always appear before children.
     for n in all {
-        let new_parent: Option<i64> = match n.parent_id {
-            // If the parent is inside the copied subtree, map it to the newly
-            // created copy; otherwise keep the original parent id.
-            Some(p) => Some(id_map.get(&p).copied().unwrap_or(p)),
-            None => None,
-        };
+        // If the parent is inside the copied subtree, map it to the newly
+        // created copy; otherwise keep the original parent id.
+        let new_parent: Option<i64> = n.parent_id.map(|p| id_map.get(&p).copied().unwrap_or(p));
         let new_id = if n.kind == "folder" {
-                sqlx::query_scalar::<_, i64>(
+            sqlx::query_scalar::<_, i64>(
                     "INSERT INTO nodes (user_id, parent_id, kind, name, stored_name, size_bytes, mime_type, created_at, updated_at) \n                     VALUES (?, ?, 'folder', ?, NULL, 0, NULL, ?, ?) RETURNING id",
                 )
                 .bind(session.user.id)
@@ -744,11 +784,11 @@ pub async fn copy_node(
                 .bind(now)
                 .fetch_one(&state.pool)
                 .await?
-            } else {
-                let stored = n.stored_name.as_deref().unwrap();
-                let new_stored = random_hex(16);
-                tokio::fs::copy(state.file_path(stored), state.file_path(&new_stored)).await?;
-                sqlx::query_scalar::<_, i64>(
+        } else {
+            let stored = n.stored_name.as_deref().unwrap();
+            let new_stored = random_hex(16);
+            tokio::fs::copy(state.file_path(stored), state.file_path(&new_stored)).await?;
+            sqlx::query_scalar::<_, i64>(
                     "INSERT INTO nodes (user_id, parent_id, kind, name, stored_name, size_bytes, mime_type, created_at, updated_at) \n                     VALUES (?, ?, 'file', ?, ?, ?, ?, ?, ?) RETURNING id",
                 )
                 .bind(session.user.id)
@@ -761,8 +801,8 @@ pub async fn copy_node(
                 .bind(now)
                 .fetch_one(&state.pool)
                 .await?
-            };
-            id_map.insert(n.id, new_id);
+        };
+        id_map.insert(n.id, new_id);
     }
 
     // The copy is complete; account for the storage it now occupies.

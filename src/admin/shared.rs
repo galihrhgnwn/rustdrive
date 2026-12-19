@@ -86,7 +86,12 @@ pub async fn list(
     require_admin(&state, &headers).await?;
     let mut where_sql = String::new();
     let mut binds: Vec<String> = Vec::new();
-    if let Some(s) = params.search.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+    if let Some(s) = params
+        .search
+        .as_ref()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+    {
         where_sql.push_str(" AND (n.name LIKE ? OR u.username LIKE ?)");
         binds.push(format!("%{s}%"));
         binds.push(format!("%{s}%"));
@@ -149,7 +154,10 @@ pub async fn list(
             })
         })
         .collect();
-    Ok(Json(json!({ "items": items, "total": total, "page": page, "per_page": per_page })).into_response())
+    Ok(
+        Json(json!({ "items": items, "total": total, "page": page, "per_page": per_page }))
+            .into_response(),
+    )
 }
 
 pub async fn revoke(

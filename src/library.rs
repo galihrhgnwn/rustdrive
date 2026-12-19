@@ -29,20 +29,79 @@ fn iso(ts: i64) -> String {
 pub(crate) fn categorize(name: &str, mime: Option<&str>) -> &'static str {
     let ext = name.rsplit('.').next().unwrap_or("").to_lowercase();
     let m = mime.unwrap_or("").to_lowercase();
-    if m.starts_with("image/") || matches!(ext.as_str(), "jpg" | "jpeg" | "png" | "gif" | "webp" | "svg" | "bmp" | "ico" | "avif") {
+    if m.starts_with("image/")
+        || matches!(
+            ext.as_str(),
+            "jpg" | "jpeg" | "png" | "gif" | "webp" | "svg" | "bmp" | "ico" | "avif"
+        )
+    {
         "images"
-    } else if m.starts_with("video/") || matches!(ext.as_str(), "mp4" | "webm" | "ogv" | "mov" | "m4v") {
+    } else if m.starts_with("video/")
+        || matches!(ext.as_str(), "mp4" | "webm" | "ogv" | "mov" | "m4v")
+    {
         "videos"
-    } else if m.starts_with("audio/") || matches!(ext.as_str(), "mp3" | "wav" | "oga" | "m4a" | "flac" | "opus" | "aac") {
+    } else if m.starts_with("audio/")
+        || matches!(
+            ext.as_str(),
+            "mp3" | "wav" | "oga" | "m4a" | "flac" | "opus" | "aac"
+        )
+    {
         "audio"
     } else if ext == "pdf" || m == "application/pdf" {
         "docs"
-    } else if matches!(ext.as_str(), "zip" | "rar" | "7z" | "tar" | "gz" | "bz2" | "xz") {
+    } else if matches!(
+        ext.as_str(),
+        "zip" | "rar" | "7z" | "tar" | "gz" | "bz2" | "xz"
+    ) {
         "archives"
-    } else if matches!(ext.as_str(),
-        "js" | "mjs" | "cjs" | "jsx" | "ts" | "tsx" | "rs" | "py" | "java" | "c" | "h" | "cpp" | "cc" | "cxx" | "hpp" | "cs" |
-        "go" | "php" | "rb" | "kt" | "kts" | "swift" | "dart" | "lua" | "sh" | "bash" | "zsh" | "sql" | "html" | "htm" | "vue" |
-        "css" | "scss" | "sass" | "less" | "json" | "xml" | "yml" | "yaml" | "toml" | "ini" | "env" | "properties" | "conf" | "nginx" | "cfg" | "dockerfile"
+    } else if matches!(
+        ext.as_str(),
+        "js" | "mjs"
+            | "cjs"
+            | "jsx"
+            | "ts"
+            | "tsx"
+            | "rs"
+            | "py"
+            | "java"
+            | "c"
+            | "h"
+            | "cpp"
+            | "cc"
+            | "cxx"
+            | "hpp"
+            | "cs"
+            | "go"
+            | "php"
+            | "rb"
+            | "kt"
+            | "kts"
+            | "swift"
+            | "dart"
+            | "lua"
+            | "sh"
+            | "bash"
+            | "zsh"
+            | "sql"
+            | "html"
+            | "htm"
+            | "vue"
+            | "css"
+            | "scss"
+            | "sass"
+            | "less"
+            | "json"
+            | "xml"
+            | "yml"
+            | "yaml"
+            | "toml"
+            | "ini"
+            | "env"
+            | "properties"
+            | "conf"
+            | "nginx"
+            | "cfg"
+            | "dockerfile"
     ) {
         "code"
     } else if matches!(ext.as_str(), "md" | "markdown" | "txt" | "text" | "log") {
@@ -55,12 +114,11 @@ pub(crate) fn categorize(name: &str, mime: Option<&str>) -> &'static str {
 async fn purge_expired(state: &AppState, now: i64) -> ApiResult<()> {
     let retention = state.config.trash_retention_days.saturating_mul(86400);
     let cutoff = now.saturating_sub(retention);
-    let rows: Vec<Node> = sqlx::query_as(
-        "SELECT * FROM nodes WHERE deleted_at IS NOT NULL AND deleted_at <= ?",
-    )
-    .bind(cutoff)
-    .fetch_all(&state.pool)
-    .await?;
+    let rows: Vec<Node> =
+        sqlx::query_as("SELECT * FROM nodes WHERE deleted_at IS NOT NULL AND deleted_at <= ?")
+            .bind(cutoff)
+            .fetch_all(&state.pool)
+            .await?;
     if rows.is_empty() {
         return Ok(());
     }
@@ -84,12 +142,11 @@ async fn purge_node(state: &AppState, node: &Node) -> ApiResult<()> {
         if let Some(stored) = &f.stored_name {
             let _ = tokio::fs::remove_file(state.file_path(stored)).await;
         }
-        let versions: Vec<(String,)> = sqlx::query_as(
-            "SELECT stored_name FROM versions WHERE node_id = ?",
-        )
-        .bind(f.id)
-        .fetch_all(&state.pool)
-        .await?;
+        let versions: Vec<(String,)> =
+            sqlx::query_as("SELECT stored_name FROM versions WHERE node_id = ?")
+                .bind(f.id)
+                .fetch_all(&state.pool)
+                .await?;
         for (v,) in versions {
             let _ = tokio::fs::remove_file(state.version_path(&v)).await;
         }
@@ -160,10 +217,7 @@ async fn resolve_name(
 }
 
 // Trash helpers: list, restore, empty and permanent delete.
-pub async fn list_trash(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> ApiResult<Response> {
+pub async fn list_trash(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Response> {
     let session = require_auth(&state, &headers).await?;
     purge_expired(&state, Utc::now().timestamp()).await?;
     let rows: Vec<Node> = sqlx::query_as(
@@ -188,13 +242,12 @@ pub async fn restore(
         return Err(ApiError::bad_request("node is not in trash"));
     }
     if let Some(p) = node.parent_id {
-        let parent_deleted: Option<Option<i64>> = sqlx::query_scalar(
-            "SELECT deleted_at FROM nodes WHERE id = ? AND user_id = ?",
-        )
-        .bind(p)
-        .bind(session.user.id)
-        .fetch_optional(&state.pool)
-        .await?;
+        let parent_deleted: Option<Option<i64>> =
+            sqlx::query_scalar("SELECT deleted_at FROM nodes WHERE id = ? AND user_id = ?")
+                .bind(p)
+                .bind(session.user.id)
+                .fetch_optional(&state.pool)
+                .await?;
         if matches!(parent_deleted, Some(Some(_))) {
             return Err(ApiError::bad_request("restore the parent folder first"));
         }
@@ -203,7 +256,11 @@ pub async fn restore(
     let name = resolve_name(&state, session.user.id, node.parent_id, &node.name, node.id).await?;
     let files = collect_subtree_files(&state, session.user.id, node.id).await?;
     for f in files {
-        let nm = if f.id == node.id { name.clone() } else { f.name };
+        let nm = if f.id == node.id {
+            name.clone()
+        } else {
+            f.name
+        };
         sqlx::query("UPDATE nodes SET deleted_at = NULL, name = ?, updated_at = ? WHERE id = ?")
             .bind(nm)
             .bind(now)
@@ -230,13 +287,12 @@ pub async fn permanent_delete(
         return Err(ApiError::bad_request("node is not in trash"));
     }
     if let Some(p) = node.parent_id {
-        let parent_deleted: Option<Option<i64>> = sqlx::query_scalar(
-            "SELECT deleted_at FROM nodes WHERE id = ? AND user_id = ?",
-        )
-        .bind(p)
-        .bind(session.user.id)
-        .fetch_optional(&state.pool)
-        .await?;
+        let parent_deleted: Option<Option<i64>> =
+            sqlx::query_scalar("SELECT deleted_at FROM nodes WHERE id = ? AND user_id = ?")
+                .bind(p)
+                .bind(session.user.id)
+                .fetch_optional(&state.pool)
+                .await?;
         if matches!(parent_deleted, Some(Some(_))) {
             return Err(ApiError::bad_request("delete the parent folder instead"));
         }
@@ -259,18 +315,14 @@ pub async fn permanent_delete(
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-pub async fn empty_trash(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> ApiResult<Response> {
+pub async fn empty_trash(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Response> {
     let session = require_auth(&state, &headers).await?;
     check_csrf(&headers, &session)?;
-    let rows: Vec<Node> = sqlx::query_as(
-        "SELECT * FROM nodes WHERE user_id = ? AND deleted_at IS NOT NULL",
-    )
-    .bind(session.user.id)
-    .fetch_all(&state.pool)
-    .await?;
+    let rows: Vec<Node> =
+        sqlx::query_as("SELECT * FROM nodes WHERE user_id = ? AND deleted_at IS NOT NULL")
+            .bind(session.user.id)
+            .fetch_all(&state.pool)
+            .await?;
     let trashed: HashSet<i64> = rows.iter().map(|n| n.id).collect();
     for n in rows {
         let parent_trashed = matches!(n.parent_id, Some(p) if trashed.contains(&p));
@@ -347,10 +399,7 @@ pub async fn remove_favorite(
 }
 
 // Recent files helpers.
-pub async fn list_recent(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> ApiResult<Response> {
+pub async fn list_recent(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Response> {
     let session = require_auth(&state, &headers).await?;
     let rows: Vec<Node> = sqlx::query_as(
         "SELECT n.* FROM recent r JOIN nodes n ON n.id = r.node_id \n         WHERE r.user_id = ? AND n.deleted_at IS NULL ORDER BY r.opened_at DESC LIMIT 50",
@@ -400,13 +449,12 @@ pub async fn version_content(
 ) -> ApiResult<Response> {
     let session = require_auth(&state, &headers).await?;
     let node = owned_node(&state, session.user.id, id).await?;
-    let row: Option<(String, i64)> = sqlx::query_as(
-        "SELECT stored_name, size_bytes FROM versions WHERE id = ? AND node_id = ?",
-    )
-    .bind(vid)
-    .bind(id)
-    .fetch_optional(&state.pool)
-    .await?;
+    let row: Option<(String, i64)> =
+        sqlx::query_as("SELECT stored_name, size_bytes FROM versions WHERE id = ? AND node_id = ?")
+            .bind(vid)
+            .bind(id)
+            .fetch_optional(&state.pool)
+            .await?;
     let (stored, size) = row.ok_or_else(|| ApiError::not_found("version not found"))?;
     if size > crate::editor::MAX_EDIT_BYTES {
         return Err(ApiError::payload_too_large());
@@ -415,7 +463,8 @@ pub async fn version_content(
     if bytes.iter().take(8192).any(|&b| b == 0) {
         return Err(ApiError::bad_request("binary version cannot be viewed"));
     }
-    let content = String::from_utf8(bytes).map_err(|_| ApiError::bad_request("file is not valid UTF-8 text"))?;
+    let content = String::from_utf8(bytes)
+        .map_err(|_| ApiError::bad_request("file is not valid UTF-8 text"))?;
     Ok(Json(json!({
         "content": content,
         "size_bytes": size,
@@ -432,13 +481,12 @@ pub async fn restore_version(
     let session = require_auth(&state, &headers).await?;
     check_csrf(&headers, &session)?;
     let node = owned_node(&state, session.user.id, id).await?;
-    let row: Option<(String, i64)> = sqlx::query_as(
-        "SELECT stored_name, size_bytes FROM versions WHERE id = ? AND node_id = ?",
-    )
-    .bind(vid)
-    .bind(id)
-    .fetch_optional(&state.pool)
-    .await?;
+    let row: Option<(String, i64)> =
+        sqlx::query_as("SELECT stored_name, size_bytes FROM versions WHERE id = ? AND node_id = ?")
+            .bind(vid)
+            .bind(id)
+            .fetch_optional(&state.pool)
+            .await?;
     let (stored, v_size) = row.ok_or_else(|| ApiError::not_found("version not found"))?;
     let blob = node
         .stored_name
@@ -450,7 +498,9 @@ pub async fn restore_version(
 
     let delta = v_size - node.size_bytes;
     if delta > 0 {
-        if let Some(available) = crate::admin::settings::quota_available(&state.pool, session.user.id).await? {
+        if let Some(available) =
+            crate::admin::settings::quota_available(&state.pool, session.user.id).await?
+        {
             if available < delta {
                 return Err(ApiError::quota());
             }
@@ -458,10 +508,11 @@ pub async fn restore_version(
     }
 
     let vbytes = tokio::fs::read(state.version_path(&stored)).await?;
-    let tmp = state
-        .data_dir
-        .join("tmp")
-        .join(format!("restore-{}-{}", id, crate::auth::random_hex(8)));
+    let tmp =
+        state
+            .data_dir
+            .join("tmp")
+            .join(format!("restore-{}-{}", id, crate::auth::random_hex(8)));
     tokio::fs::write(&tmp, &vbytes).await?;
     tokio::fs::rename(&tmp, &path).await?;
 

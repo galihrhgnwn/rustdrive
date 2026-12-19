@@ -284,9 +284,10 @@ pub async fn init_pool(data_dir: &std::path::Path) -> anyhow::Result<SqlitePool>
     .await;
 
     // Indexes referencing migrated columns are created after the ALTER loop.
-    let _ = sqlx::query("CREATE INDEX IF NOT EXISTS idx_nodes_deleted ON nodes(user_id, deleted_at)")
-        .execute(&pool)
-        .await;
+    let _ =
+        sqlx::query("CREATE INDEX IF NOT EXISTS idx_nodes_deleted ON nodes(user_id, deleted_at)")
+            .execute(&pool)
+            .await;
     let _ = sqlx::query("CREATE INDEX IF NOT EXISTS idx_users_status ON users(status)")
         .execute(&pool)
         .await;

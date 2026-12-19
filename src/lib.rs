@@ -9,10 +9,11 @@ use tower_http::services::ServeDir;
 
 use crate::state::AppState;
 
-pub mod auth;
 pub mod account;
-pub mod editor;
+pub mod admin;
+pub mod auth;
 pub mod config;
+pub mod editor;
 pub mod error;
 pub mod files;
 pub mod http_util;
@@ -22,7 +23,6 @@ pub mod ratelimit;
 pub mod security;
 pub mod share;
 pub mod state;
-pub mod admin;
 
 async fn app_page(State(state): State<AppState>) -> Response {
     match tokio::fs::read_to_string(state.config.assets_dir.join("index.html")).await {
@@ -32,14 +32,11 @@ async fn app_page(State(state): State<AppState>) -> Response {
                 header::CONTENT_TYPE,
                 header::HeaderValue::from_static("text/html; charset=utf-8"),
             );
-            resp.headers_mut().insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
+            resp.headers_mut()
+                .insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
             resp
         }
-        Err(_) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "index.html not found",
-        )
-            .into_response(),
+        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, "index.html not found").into_response(),
     }
 }
 
@@ -51,7 +48,8 @@ async fn admin_page(State(state): State<AppState>) -> Response {
                 header::CONTENT_TYPE,
                 header::HeaderValue::from_static("text/html; charset=utf-8"),
             );
-            resp.headers_mut().insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
+            resp.headers_mut()
+                .insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
             resp
         }
         Err(_) => app_page(State(state)).await,
@@ -75,7 +73,10 @@ pub fn build_app(state: AppState) -> Router {
     // setting takes effect without a restart.
     let max_body: usize = 4 * 1024 * 1024 * 1024usize;
     Router::new()
-        .route("/", get(|| async { axum::response::Redirect::permanent("/app") }))
+        .route(
+            "/",
+            get(|| async { axum::response::Redirect::permanent("/app") }),
+        )
         .route("/app", get(app_page))
         .route("/app/{*path}", get(app_page))
         .nest_service("/static", ServeDir::new(assets))
@@ -83,7 +84,10 @@ pub fn build_app(state: AppState) -> Router {
         .route("/api/auth/login", post(auth::login))
         .route("/api/auth/logout", post(auth::logout))
         .route("/api/me", get(auth::me))
-        .route("/api/me/avatar", post(account::upload_avatar).get(account::get_avatar))
+        .route(
+            "/api/me/avatar",
+            post(account::upload_avatar).get(account::get_avatar),
+        )
         .route("/api/me/password", patch(account::change_password))
         .route("/api/me/username", patch(account::change_username))
         .route("/api/me/email", patch(account::change_email))
@@ -96,18 +100,30 @@ pub fn build_app(state: AppState) -> Router {
         .route("/api/folders", post(files::create_folder))
         .route("/api/browse", get(files::browse))
         .route("/api/search", get(files::search))
-        .route("/api/nodes/{id}", patch(files::patch_node).delete(files::delete_node))
-        .route("/api/nodes/{id}/content", get(editor::read_content).put(editor::write_content))
+        .route(
+            "/api/nodes/{id}",
+            patch(files::patch_node).delete(files::delete_node),
+        )
+        .route(
+            "/api/nodes/{id}/content",
+            get(editor::read_content).put(editor::write_content),
+        )
         .route("/api/nodes/{id}/media", get(editor::media_preview))
         .route("/api/trash", get(library::list_trash))
         .route("/api/trash/empty", post(library::empty_trash))
         .route("/api/nodes/{id}/restore", post(library::restore))
         .route("/api/nodes/{id}/purge", post(library::permanent_delete))
         .route("/api/favorites", get(library::list_favorites))
-        .route("/api/nodes/{id}/favorite", post(library::add_favorite).delete(library::remove_favorite))
+        .route(
+            "/api/nodes/{id}/favorite",
+            post(library::add_favorite).delete(library::remove_favorite),
+        )
         .route("/api/recent", get(library::list_recent))
         .route("/api/nodes/{id}/versions", get(library::list_versions))
-        .route("/api/nodes/{id}/versions/{vid}", get(library::version_content).post(library::restore_version))
+        .route(
+            "/api/nodes/{id}/versions/{vid}",
+            get(library::version_content).post(library::restore_version),
+        )
         .route("/api/storage", get(library::storage_stats))
         .route("/api/nodes/{id}/download", get(files::download))
         .route("/api/nodes/{id}/copy", post(files::copy_node))
@@ -116,7 +132,10 @@ pub fn build_app(state: AppState) -> Router {
         .route("/api/shares/{token}", delete(share::revoke))
         .route("/s/{token}", get(share::page))
         .route("/s/{token}/info", get(share::info))
-        .route("/s/{token}/download", get(share::download).post(share::download_protected))
+        .route(
+            "/s/{token}/download",
+            get(share::download).post(share::download_protected),
+        )
         .route("/admin", get(admin_page))
         .route("/admin/{*path}", get(admin_page))
         .nest("/api/admin", admin::router())

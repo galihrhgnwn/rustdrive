@@ -1,12 +1,12 @@
 // Account management: profile picture, password, username and email changes.
 // Every mutation requires an authenticated session plus a valid CSRF token.
 
+use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
+use argon2::Argon2;
 use axum::extract::{Multipart, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
-use argon2::Argon2;
 use rand_core::OsRng;
 use serde::Deserialize;
 use serde_json::json;
@@ -80,10 +80,7 @@ pub async fn upload_avatar(
     Ok(Json(json!({ "user": dto })).into_response())
 }
 
-pub async fn get_avatar(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> ApiResult<Response> {
+pub async fn get_avatar(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Response> {
     let session = require_auth(&state, &headers).await?;
     let name: Option<Option<String>> = sqlx::query_scalar("SELECT avatar FROM users WHERE id = ?")
         .bind(session.user.id)
@@ -94,12 +91,14 @@ pub async fn get_avatar(
         .ok_or_else(|| ApiError::not_found("avatar not set"))?;
     let body = tokio::fs::read(state.avatar_path(&name)).await?;
     let mut resp = Response::new(axum::body::Body::from(body));
-    resp.headers_mut().insert(header::CONTENT_TYPE, "image/webp".parse().unwrap());
+    resp.headers_mut()
+        .insert(header::CONTENT_TYPE, "image/webp".parse().unwrap());
     resp.headers_mut().insert(
         header::CACHE_CONTROL,
         "private, max-age=31536000, immutable".parse().unwrap(),
     );
-    resp.headers_mut().insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
+    resp.headers_mut()
+        .insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
     Ok(resp)
 }
 
@@ -136,7 +135,8 @@ pub async fn change_password(
     // A forced password change (set by an administrator) skips verification of
     // the current password so the user can comply with the reset.
     if user.must_change_password == 0 {
-        let parsed = PasswordHash::new(&user.password_hash).map_err(|_| ApiError::unauthorized())?;
+        let parsed =
+            PasswordHash::new(&user.password_hash).map_err(|_| ApiError::unauthorized())?;
         if Argon2::default()
             .verify_password(body.current_password.as_bytes(), &parsed)
             .is_err()
@@ -207,15 +207,17 @@ pub async fn change_username(
             "username must be 3-32 characters (letters, digits, _, -, .)",
         ));
     }
-    let taken: Option<i64> = sqlx::query_scalar(
-        "SELECT id FROM users WHERE username = ? AND id != ? LIMIT 1",
-    )
-    .bind(username)
-    .bind(session.user.id)
-    .fetch_optional(&state.pool)
-    .await?;
+    let taken: Option<i64> =
+        sqlx::query_scalar("SELECT id FROM users WHERE username = ? AND id != ? LIMIT 1")
+            .bind(username)
+            .bind(session.user.id)
+            .fetch_optional(&state.pool)
+            .await?;
     if taken.is_some() {
-        return Err(ApiError::conflict("username_taken", "username already taken"));
+        return Err(ApiError::conflict(
+            "username_taken",
+            "username already taken",
+        ));
     }
 
     sqlx::query("UPDATE users SET username = ? WHERE id = ?")
@@ -248,15 +250,17 @@ pub async fn change_email(
     if !valid_email(email) {
         return Err(ApiError::bad_request("invalid email address"));
     }
-    let taken: Option<i64> = sqlx::query_scalar(
-        "SELECT id FROM users WHERE email = ? AND id != ? LIMIT 1",
-    )
-    .bind(email)
-    .bind(session.user.id)
-    .fetch_optional(&state.pool)
-    .await?;
+    let taken: Option<i64> =
+        sqlx::query_scalar("SELECT id FROM users WHERE email = ? AND id != ? LIMIT 1")
+            .bind(email)
+            .bind(session.user.id)
+            .fetch_optional(&state.pool)
+            .await?;
     if taken.is_some() {
-        return Err(ApiError::conflict("email_taken", "email already registered"));
+        return Err(ApiError::conflict(
+            "email_taken",
+            "email already registered",
+        ));
     }
 
     sqlx::query("UPDATE users SET email = ? WHERE id = ?")

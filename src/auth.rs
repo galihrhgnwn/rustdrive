@@ -1,8 +1,8 @@
+use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
+use argon2::Argon2;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
-use argon2::Argon2;
 use chrono::Utc;
 use rand_core::OsRng;
 use serde::Deserialize;
@@ -56,13 +56,12 @@ pub async fn user_from_session(pool: &sqlx::SqlitePool, raw: Option<&str>) -> Op
         return None;
     }
     let token_hash = hex_sha256(raw);
-    let row: Option<SessionRow> = sqlx::query_as(
-        "SELECT user_id, csrf_token, expires_at FROM sessions WHERE token_hash = ?",
-    )
-    .bind(&token_hash)
-    .fetch_optional(pool)
-    .await
-    .ok()?;
+    let row: Option<SessionRow> =
+        sqlx::query_as("SELECT user_id, csrf_token, expires_at FROM sessions WHERE token_hash = ?")
+            .bind(&token_hash)
+            .fetch_optional(pool)
+            .await
+            .ok()?;
     let row = row?;
     let now = Utc::now().timestamp();
     if row.expires_at <= now {
@@ -126,8 +125,7 @@ async fn issue_session(
 
 pub(crate) fn valid_username(u: &str) -> bool {
     (3..=32).contains(&u.len())
-        && u
-            .chars()
+        && u.chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
 }
 
@@ -152,7 +150,10 @@ pub async fn register(
     headers: axum::http::HeaderMap,
     Json(body): Json<RegisterBody>,
 ) -> ApiResult<Response> {
-    if !state.limiter.allow(&format!("register:{addr}"), 10, Duration::from_secs(300)) {
+    if !state
+        .limiter
+        .allow(&format!("register:{addr}"), 10, Duration::from_secs(300))
+    {
         return Err(ApiError::too_many());
     }
     use crate::admin::settings::{
@@ -175,13 +176,12 @@ pub async fn register(
         return Err(ApiError::bad_request("password must be 8-128 characters"));
     }
 
-    let existing: Option<i64> = sqlx::query_scalar(
-        "SELECT id FROM users WHERE username = ? OR email = ? LIMIT 1",
-    )
-    .bind(username)
-    .bind(email)
-    .fetch_optional(&state.pool)
-    .await?;
+    let existing: Option<i64> =
+        sqlx::query_scalar("SELECT id FROM users WHERE username = ? OR email = ? LIMIT 1")
+            .bind(username)
+            .bind(email)
+            .fetch_optional(&state.pool)
+            .await?;
     if existing.is_some() {
         return Err(ApiError::conflict(
             "username_taken",
@@ -195,7 +195,11 @@ pub async fn register(
         .to_string();
     let now = Utc::now().timestamp();
     let default_role = settings::get(&state.pool, KEY_DEFAULT_USER_ROLE).await;
-    let role = if default_role == "admin" { "admin" } else { "user" };
+    let role = if default_role == "admin" {
+        "admin"
+    } else {
+        "user"
+    };
     let quota = settings::get_i64(&state.pool, KEY_DEFAULT_QUOTA_BYTES, 5368709120)
         .await
         .max(-1);
@@ -315,23 +319,27 @@ pub async fn login(
     headers: axum::http::HeaderMap,
     Json(body): Json<LoginBody>,
 ) -> ApiResult<Response> {
-    if !state.limiter.allow(&format!("login:{addr}"), 10, Duration::from_secs(300)) {
+    if !state
+        .limiter
+        .allow(&format!("login:{addr}"), 10, Duration::from_secs(300))
+    {
         return Err(ApiError::too_many());
     }
     let ip = query_ip(&headers);
     let ua = query_ua(&headers);
     let identifier = body.identifier.trim();
     if identifier.is_empty() || body.password.is_empty() {
-        return Err(ApiError::bad_request("identifier and password are required"));
+        return Err(ApiError::bad_request(
+            "identifier and password are required",
+        ));
     }
 
-    let user: Option<User> = sqlx::query_as(
-        "SELECT * FROM users WHERE username = ? OR email = ? LIMIT 1",
-    )
-    .bind(identifier)
-    .bind(identifier)
-    .fetch_optional(&state.pool)
-    .await?;
+    let user: Option<User> =
+        sqlx::query_as("SELECT * FROM users WHERE username = ? OR email = ? LIMIT 1")
+            .bind(identifier)
+            .bind(identifier)
+            .fetch_optional(&state.pool)
+            .await?;
 
     let user = match user {
         Some(u) => u,
@@ -393,10 +401,11 @@ pub async fn login(
                 "two-factor authentication code required",
             ));
         }
-        let secret: Option<String> = sqlx::query_scalar("SELECT twofa_secret FROM users WHERE id = ?")
-            .bind(user.id)
-            .fetch_one(&state.pool)
-            .await?;
+        let secret: Option<String> =
+            sqlx::query_scalar("SELECT twofa_secret FROM users WHERE id = ?")
+                .bind(user.id)
+                .fetch_one(&state.pool)
+                .await?;
         let secret = secret.unwrap_or_default();
         if !verify_totp(&secret, code) {
             crate::admin::audit::record(
@@ -529,7 +538,9 @@ pub struct ForgotBody {
 /// Placeholder endpoint for password recovery. Email transmission is not
 /// implemented yet, so this always responds 501 with a clear message.
 pub async fn forgot_password(Json(_body): Json<ForgotBody>) -> ApiResult<Response> {
-    Err(ApiError::not_implemented("password recovery is not implemented yet"))
+    Err(ApiError::not_implemented(
+        "password recovery is not implemented yet",
+    ))
 }
 
 // Re-export for route wiring

@@ -4,12 +4,12 @@
 //! the first administrator is created it becomes permanently unreachable, so
 //! the application can never end up with two setup-created administrators.
 
+use argon2::password_hash::{PasswordHasher, SaltString};
+use argon2::Argon2;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use argon2::password_hash::{PasswordHasher, SaltString};
-use argon2::Argon2;
 use chrono::Utc;
 use rand_core::OsRng;
 use serde::Deserialize;

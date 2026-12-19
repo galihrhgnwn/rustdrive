@@ -114,7 +114,9 @@ pub async fn require_admin(state: &AppState, headers: &HeaderMap) -> ApiResult<A
 pub async fn require_super_admin(state: &AppState, headers: &HeaderMap) -> ApiResult<AuthSession> {
     let session = require_auth(state, headers).await?;
     if session.user.role != ROLE_SUPER_ADMIN {
-        return Err(ApiError::forbidden("super administrator privileges required"));
+        return Err(ApiError::forbidden(
+            "super administrator privileges required",
+        ));
     }
     Ok(session)
 }
@@ -208,7 +210,10 @@ pub fn router() -> axum::Router<AppState> {
         .route("/system", get(system::health))
         .route("/system/metrics", get(system::metrics))
         .route("/security", get(system::security_overview))
-        .route("/security/revoke-suspicious", post(system::revoke_suspicious))
+        .route(
+            "/security/revoke-suspicious",
+            post(system::revoke_suspicious),
+        )
         .route("/notifications", get(system::notifications))
         .route("/settings", get(settings::get_endpoint))
         .route("/settings", put(settings::update_endpoint))

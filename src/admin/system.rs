@@ -48,7 +48,6 @@ pub fn mem_info() -> (u64, u64) {
     for line in text.lines() {
         if let Some(rest) = line.strip_prefix("MemTotal:") {
             total = rest
-                .trim()
                 .split_whitespace()
                 .next()
                 .and_then(|s| s.parse().ok())
@@ -56,7 +55,6 @@ pub fn mem_info() -> (u64, u64) {
                 * 1024;
         } else if let Some(rest) = line.strip_prefix("MemAvailable:") {
             avail = rest
-                .trim()
                 .split_whitespace()
                 .next()
                 .and_then(|s| s.parse().ok())
@@ -145,8 +143,7 @@ pub async fn health(State(state): State<AppState>, headers: HeaderMap) -> ApiRes
     }
     let storage_healthy = {
         let tmp = state.data_dir.join(".health-probe");
-        tokio::fs::write(&tmp, b"ok").await.is_ok()
-            && tokio::fs::remove_file(&tmp).await.is_ok()
+        tokio::fs::write(&tmp, b"ok").await.is_ok() && tokio::fs::remove_file(&tmp).await.is_ok()
     };
     let cpu = cpu_percent();
     let disk_pct = pct(disk_used, disk_total);
@@ -195,15 +192,11 @@ pub async fn metrics(State(state): State<AppState>, headers: HeaderMap) -> ApiRe
 struct SessionRow {
     token_hash: String,
     user_id: i64,
-    created_at: i64,
-    expires_at: i64,
     ip: Option<String>,
-    user_agent: Option<String>,
     device: Option<String>,
     browser: Option<String>,
     last_activity_at: Option<i64>,
     username: String,
-    role: String,
 }
 
 /// Sessions considered suspicious: either unused for over fourteen days or
@@ -211,8 +204,8 @@ struct SessionRow {
 async fn suspicious_sessions(state: &AppState) -> ApiResult<Vec<SessionRow>> {
     let now = chrono::Utc::now().timestamp();
     let rows: Vec<SessionRow> = sqlx::query_as(
-        "SELECT s.token_hash, s.user_id, s.created_at, s.expires_at, s.ip, s.user_agent, \
-         s.device, s.browser, s.last_activity_at, u.username, u.role \
+        "SELECT s.token_hash, s.user_id, s.ip, s.device, s.browser, \
+         s.last_activity_at, u.username \
          FROM sessions s JOIN users u ON u.id = s.user_id \
          WHERE s.expires_at > ?",
     )
@@ -224,7 +217,11 @@ async fn suspicious_sessions(state: &AppState) -> ApiResult<Vec<SessionRow>> {
         std::collections::HashMap::new();
     for r in &rows {
         if let Some(ip) = &r.ip {
-            *by_user.entry(r.user_id).or_default().entry(ip.clone()).or_insert(0) += 1;
+            *by_user
+                .entry(r.user_id)
+                .or_default()
+                .entry(ip.clone())
+                .or_insert(0) += 1;
         }
     }
     Ok(rows
@@ -247,7 +244,10 @@ async fn suspicious_sessions(state: &AppState) -> ApiResult<Vec<SessionRow>> {
         .collect())
 }
 
-pub async fn security_overview(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Response> {
+pub async fn security_overview(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
     require_admin(&state, &headers).await?;
     let now = chrono::Utc::now().timestamp();
     let day_ago = now - 86400;
@@ -265,7 +265,8 @@ pub async fn security_overview(State(state): State<AppState>, headers: HeaderMap
     .bind(day_ago)
     .fetch_all(&state.pool)
     .await?;
-    let max_attempts = super::settings::get_i64(&state.pool, super::settings::KEY_MAX_LOGIN_ATTEMPTS, 10).await;
+    let max_attempts =
+        super::settings::get_i64(&state.pool, super::settings::KEY_MAX_LOGIN_ATTEMPTS, 10).await;
     let window_start = now - 900;
     let lockouts: Vec<(String, i64)> = sqlx::query_as(
         "SELECT COALESCE(actor_name, 'unknown') AS actor, COUNT(*) AS c \
@@ -275,7 +276,10 @@ pub async fn security_overview(State(state): State<AppState>, headers: HeaderMap
     .bind(window_start)
     .fetch_all(&state.pool)
     .await?;
-    let lockouts: Vec<(String, i64)> = lockouts.into_iter().filter(|(_, c)| *c >= max_attempts).collect();
+    let lockouts: Vec<(String, i64)> = lockouts
+        .into_iter()
+        .filter(|(_, c)| *c >= max_attempts)
+        .collect();
     let suspicious = suspicious_sessions(&state).await?;
     let suspicious: Vec<_> = suspicious
         .iter()
@@ -306,7 +310,10 @@ pub async fn security_overview(State(state): State<AppState>, headers: HeaderMap
     .into_response())
 }
 
-pub async fn revoke_suspicious(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Response> {
+pub async fn revoke_suspicious(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
     let session = require_admin(&state, &headers).await?;
     let suspicious = suspicious_sessions(&state).await?;
     let mut count = 0u32;
@@ -349,7 +356,10 @@ const CRITICAL_ACTIONS: [&str; 12] = [
     "account_activated",
 ];
 
-pub async fn notifications(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Response> {
+pub async fn notifications(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
     require_admin(&state, &headers).await?;
     let rows: Vec<(String, String, Option<String>, i64, String, Option<String>)> = sqlx::query_as(
         "SELECT COALESCE(actor_name, 'system'), action, COALESCE(target_name, ''), created_at, \

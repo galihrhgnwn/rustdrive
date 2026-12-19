@@ -1,12 +1,12 @@
 //! Admin user management: list, detail, edit, quota, reset password, sessions,
 //! suspension, activation and deletion.
 
+use argon2::password_hash::{PasswordHasher, SaltString};
+use argon2::Argon2;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use argon2::password_hash::{PasswordHasher, SaltString};
-use argon2::Argon2;
 use rand_core::OsRng;
 use serde::Deserialize;
 use serde_json::json;
@@ -17,8 +17,8 @@ use crate::http_util::check_csrf;
 use crate::state::AppState;
 
 use super::audit::{
-    self, ACTION_ACCOUNT_ACTIVATED, ACTION_ACCOUNT_DELETED, ACTION_ACCOUNT_SUSPENDED, ACTION_ADMIN_ACTION,
-    ACTION_PASSWORD_RESET, ACTION_ROLE_CHANGED, ACTION_SESSION_REVOKED,
+    self, ACTION_ACCOUNT_ACTIVATED, ACTION_ACCOUNT_DELETED, ACTION_ACCOUNT_SUSPENDED,
+    ACTION_ADMIN_ACTION, ACTION_PASSWORD_RESET, ACTION_ROLE_CHANGED, ACTION_SESSION_REVOKED,
 };
 use super::settings::{get_i64 as setting_i64, KEY_PASSWORD_MIN_LENGTH};
 use super::{query_ip, query_ua, require_admin, require_super_admin, ROLE_ADMIN, ROLE_SUPER_ADMIN};
@@ -81,7 +81,11 @@ async fn fetch_user_row(state: &AppState, id: i64) -> ApiResult<UserRow> {
         .ok_or_else(|| ApiError::not_found("user not found"))
 }
 
-async fn audit_events_for_user(state: &AppState, user_id: i64, limit: i64) -> ApiResult<Vec<serde_json::Value>> {
+async fn audit_events_for_user(
+    state: &AppState,
+    user_id: i64,
+    limit: i64,
+) -> ApiResult<Vec<serde_json::Value>> {
     let rows: Vec<super::audit_logs::AuditRow> = sqlx::query_as(
         "SELECT id, actor_user_id, actor_name, action, target_type, target_id, target_name, status, ip, user_agent, metadata, created_at \
          FROM audit_logs WHERE actor_user_id = ? ORDER BY created_at DESC, id DESC LIMIT ?",
@@ -90,7 +94,10 @@ async fn audit_events_for_user(state: &AppState, user_id: i64, limit: i64) -> Ap
     .bind(limit)
     .fetch_all(&state.pool)
     .await?;
-    Ok(rows.iter().map(super::audit_logs::AuditRow::to_json).collect())
+    Ok(rows
+        .iter()
+        .map(super::audit_logs::AuditRow::to_json)
+        .collect())
 }
 
 async fn sessions_for_user(state: &AppState, user_id: i64) -> ApiResult<serde_json::Value> {
@@ -117,7 +124,12 @@ pub struct ListParams {
 fn build_filters(p: &ListParams) -> (String, Vec<String>) {
     let mut clauses = Vec::new();
     let mut binds = Vec::new();
-    if let Some(search) = p.search.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+    if let Some(search) = p
+        .search
+        .as_ref()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+    {
         clauses.push("(u.username LIKE ? OR u.email LIKE ?)".to_string());
         binds.push(format!("%{search}%"));
         binds.push(format!("%{search}%"));
@@ -181,7 +193,10 @@ pub async fn list(
     }
     let rows: Vec<UserRow> = q.fetch_all(&state.pool).await?;
     let items: Vec<_> = rows.iter().map(user_row_json).collect();
-    Ok(Json(json!({ "items": items, "total": total, "page": page, "per_page": per_page })).into_response())
+    Ok(
+        Json(json!({ "items": items, "total": total, "page": page, "per_page": per_page }))
+            .into_response(),
+    )
 }
 
 pub async fn detail(
@@ -246,29 +261,44 @@ pub async fn edit(
 
     let mut username = row.username.clone();
     let mut email = row.email.clone();
-    if let Some(name) = body.username.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+    if let Some(name) = body
+        .username
+        .as_ref()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+    {
         if !valid_username(name) {
             return Err(ApiError::bad_request("invalid username"));
         }
-        let clash: Option<i64> = sqlx::query_scalar("SELECT id FROM users WHERE username = ? AND id != ?")
-            .bind(name)
-            .bind(id)
-            .fetch_optional(&state.pool)
-            .await?;
+        let clash: Option<i64> =
+            sqlx::query_scalar("SELECT id FROM users WHERE username = ? AND id != ?")
+                .bind(name)
+                .bind(id)
+                .fetch_optional(&state.pool)
+                .await?;
         if clash.is_some() {
-            return Err(ApiError::conflict("username_taken", "username already taken"));
+            return Err(ApiError::conflict(
+                "username_taken",
+                "username already taken",
+            ));
         }
         username = name.to_string();
     }
-    if let Some(e) = body.email.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+    if let Some(e) = body
+        .email
+        .as_ref()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+    {
         if !valid_email(e) {
             return Err(ApiError::bad_request("invalid email"));
         }
-        let clash: Option<i64> = sqlx::query_scalar("SELECT id FROM users WHERE email = ? AND id != ?")
-            .bind(e)
-            .bind(id)
-            .fetch_optional(&state.pool)
-            .await?;
+        let clash: Option<i64> =
+            sqlx::query_scalar("SELECT id FROM users WHERE email = ? AND id != ?")
+                .bind(e)
+                .bind(id)
+                .fetch_optional(&state.pool)
+                .await?;
         if clash.is_some() {
             return Err(ApiError::conflict("email_taken", "email already taken"));
         }
@@ -284,7 +314,9 @@ pub async fn edit(
             if role == ROLE_SUPER_ADMIN {
                 let admins = super::setup::count_super_admins(&state.pool).await?;
                 if admins <= 1 {
-                    return Err(ApiError::bad_request("cannot demote the last super administrator"));
+                    return Err(ApiError::bad_request(
+                        "cannot demote the last super administrator",
+                    ));
                 }
             }
             role = r.to_string();
@@ -341,7 +373,11 @@ pub async fn reset_password(
     let hash = Argon2::default()
         .hash_password(body.new_password.as_bytes(), &salt)
         .map_err(ApiError::internal)?;
-    let must = if body.must_change.unwrap_or(false) { 1 } else { 0 };
+    let must = if body.must_change.unwrap_or(false) {
+        1
+    } else {
+        0
+    };
     sqlx::query("UPDATE users SET password_hash = ?, must_change_password = ? WHERE id = ?")
         .bind(hash.to_string())
         .bind(must)
@@ -367,7 +403,10 @@ pub async fn reset_password(
         Some(json!({ "sessions_revoked": affected, "must_change": must != 0 })),
     )
     .await?;
-    Ok(Json(json!({ "ok": true, "sessions_revoked": affected, "must_change": must != 0 })).into_response())
+    Ok(
+        Json(json!({ "ok": true, "sessions_revoked": affected, "must_change": must != 0 }))
+            .into_response(),
+    )
 }
 
 pub async fn force_logout(
@@ -412,7 +451,9 @@ pub async fn suspend(
         return Err(ApiError::bad_request("cannot suspend your own account"));
     }
     if row.role == ROLE_SUPER_ADMIN {
-        return Err(ApiError::bad_request("cannot suspend a super administrator"));
+        return Err(ApiError::bad_request(
+            "cannot suspend a super administrator",
+        ));
     }
     sqlx::query("UPDATE users SET status = 'suspended' WHERE id = ?")
         .bind(id)
@@ -481,7 +522,9 @@ pub async fn delete_user(
     }
     let row = fetch_user_row(&state, id).await?;
     if row.role == ROLE_SUPER_ADMIN || row.role == ROLE_ADMIN {
-        return Err(ApiError::bad_request("administrator accounts cannot be deleted"));
+        return Err(ApiError::bad_request(
+            "administrator accounts cannot be deleted",
+        ));
     }
     sqlx::query("DELETE FROM users WHERE id = ?")
         .bind(id)
@@ -518,7 +561,9 @@ pub async fn set_quota(
     let session = require_super_admin(&state, &headers).await?;
     check_csrf(&headers, &session)?;
     if body.quota_bytes < -1 {
-        return Err(ApiError::bad_request("quota must be -1 (unlimited) or a non-negative byte count"));
+        return Err(ApiError::bad_request(
+            "quota must be -1 (unlimited) or a non-negative byte count",
+        ));
     }
     let row = fetch_user_row(&state, id).await?;
     sqlx::query("UPDATE users SET quota_bytes = ? WHERE id = ?")

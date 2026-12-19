@@ -84,12 +84,11 @@ pub async fn quota_available(
     pool: &sqlx::SqlitePool,
     user_id: i64,
 ) -> Result<Option<i64>, sqlx::Error> {
-    let row: Option<(i64, i64)> = sqlx::query_as(
-        "SELECT quota_bytes, quota_used FROM users WHERE id = ?",
-    )
-    .bind(user_id)
-    .fetch_optional(pool)
-    .await?;
+    let row: Option<(i64, i64)> =
+        sqlx::query_as("SELECT quota_bytes, quota_used FROM users WHERE id = ?")
+            .bind(user_id)
+            .fetch_optional(pool)
+            .await?;
     let Some((quota, used)) = row else {
         return Ok(Some(0));
     };
@@ -112,13 +111,14 @@ pub fn validate_update(map: &HashMap<String, String>) -> Result<(), String> {
             KEY_REGISTRATION_ENABLED | KEY_MAINTENANCE_MODE | KEY_PUBLIC_SHARING_ENABLED => {
                 matches!(v.as_str(), "0" | "1")
             }
-            KEY_MAX_UPLOAD_MB | KEY_SESSION_TTL_HOURS | KEY_MAX_LOGIN_ATTEMPTS
-            | KEY_MAX_SHARE_EXPIRATION_DAYS => {
-                v.parse::<i64>().map(|n| n >= 1).unwrap_or(false)
-            }
-            KEY_PASSWORD_MIN_LENGTH => {
-                v.parse::<i64>().map(|n| (6..=128).contains(&n)).unwrap_or(false)
-            }
+            KEY_MAX_UPLOAD_MB
+            | KEY_SESSION_TTL_HOURS
+            | KEY_MAX_LOGIN_ATTEMPTS
+            | KEY_MAX_SHARE_EXPIRATION_DAYS => v.parse::<i64>().map(|n| n >= 1).unwrap_or(false),
+            KEY_PASSWORD_MIN_LENGTH => v
+                .parse::<i64>()
+                .map(|n| (6..=128).contains(&n))
+                .unwrap_or(false),
             KEY_DEFAULT_QUOTA_BYTES | KEY_MAX_STORAGE_QUOTA_BYTES => {
                 v.parse::<i64>().map(|n| n >= 0).unwrap_or(false)
             }
@@ -142,7 +142,10 @@ pub fn validate_update(map: &HashMap<String, String>) -> Result<(), String> {
     Ok(())
 }
 
-pub async fn apply(pool: &sqlx::SqlitePool, map: &HashMap<String, String>) -> Result<(), sqlx::Error> {
+pub async fn apply(
+    pool: &sqlx::SqlitePool,
+    map: &HashMap<String, String>,
+) -> Result<(), sqlx::Error> {
     let now = Utc::now().timestamp();
     for (k, v) in map {
         sqlx::query(
@@ -158,7 +161,10 @@ pub async fn apply(pool: &sqlx::SqlitePool, map: &HashMap<String, String>) -> Re
     Ok(())
 }
 
-pub async fn get_endpoint(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Response> {
+pub async fn get_endpoint(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
     let _ = require_admin(&state, &headers).await?;
     let settings = list(&state.pool).await?;
     Ok(Json(json!({ "settings": settings })).into_response())

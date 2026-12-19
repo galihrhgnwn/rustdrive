@@ -34,7 +34,10 @@ impl AuditRow {
         let iso = chrono::DateTime::<chrono::Utc>::from_timestamp(self.created_at, 0)
             .map(|d| d.to_rfc3339())
             .unwrap_or_default();
-        let meta: Option<Value> = self.metadata.as_ref().and_then(|m| serde_json::from_str(m).ok());
+        let meta: Option<Value> = self
+            .metadata
+            .as_ref()
+            .and_then(|m| serde_json::from_str(m).ok());
         json!({
             "id": self.id,
             "actor_user_id": self.actor_user_id,
@@ -67,7 +70,12 @@ pub struct AuditParams {
 fn build_query(p: &AuditParams) -> (String, Vec<String>) {
     let mut clauses = Vec::new();
     let mut binds = Vec::new();
-    if let Some(s) = p.search.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+    if let Some(s) = p
+        .search
+        .as_ref()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+    {
         clauses.push("(actor_name LIKE ? OR COALESCE(target_name, '') LIKE ?)".to_string());
         binds.push(format!("%{s}%"));
         binds.push(format!("%{s}%"));
@@ -126,7 +134,10 @@ pub async fn list(
     }
     let rows: Vec<AuditRow> = q.fetch_all(&state.pool).await?;
     let items: Vec<_> = rows.iter().map(AuditRow::to_json).collect();
-    Ok(Json(json!({ "items": items, "total": total, "page": page, "per_page": per_page })).into_response())
+    Ok(
+        Json(json!({ "items": items, "total": total, "page": page, "per_page": per_page }))
+            .into_response(),
+    )
 }
 
 fn csv_escape(s: &str) -> String {
@@ -153,7 +164,9 @@ pub async fn export_csv(
         q = q.bind(b);
     }
     let rows: Vec<AuditRow> = q.fetch_all(&state.pool).await?;
-    let mut csv = String::from("id,actor,action,target_type,target_id,target,status,ip,metadata,created_at\n");
+    let mut csv = String::from(
+        "id,actor,action,target_type,target_id,target,status,ip,metadata,created_at\n",
+    );
     for r in &rows {
         let iso = chrono::DateTime::<chrono::Utc>::from_timestamp(r.created_at, 0)
             .map(|d| d.to_rfc3339())

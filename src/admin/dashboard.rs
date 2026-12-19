@@ -37,12 +37,7 @@ fn bucket_plan(range: &str, now: i64) -> (i64, i64, usize) {
     }
 }
 
-fn fill_series(
-    buckets: usize,
-    start: i64,
-    step: i64,
-    rows: &[(i64, f64)],
-) -> Vec<SeriesBucket> {
+fn fill_series(buckets: usize, start: i64, step: i64, rows: &[(i64, f64)]) -> Vec<SeriesBucket> {
     let mut out: Vec<SeriesBucket> = (0..buckets)
         .map(|i| SeriesBucket {
             ts: start + (i as i64) * step,
@@ -83,34 +78,29 @@ pub async fn overview(
     let active_users: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE status='active'")
         .fetch_one(&state.pool)
         .await?;
-    let total_files: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM nodes WHERE kind='file' AND deleted_at IS NULL",
-    )
-    .fetch_one(&state.pool)
-    .await?;
-    let total_folders: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM nodes WHERE kind='folder' AND deleted_at IS NULL",
-    )
-    .fetch_one(&state.pool)
-    .await?;
-    let total_storage_used: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(quota_used), 0) FROM users",
-    )
-    .fetch_one(&state.pool)
-    .await?;
+    let total_files: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM nodes WHERE kind='file' AND deleted_at IS NULL")
+            .fetch_one(&state.pool)
+            .await?;
+    let total_folders: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM nodes WHERE kind='folder' AND deleted_at IS NULL")
+            .fetch_one(&state.pool)
+            .await?;
+    let total_storage_used: i64 =
+        sqlx::query_scalar("SELECT COALESCE(SUM(quota_used), 0) FROM users")
+            .fetch_one(&state.pool)
+            .await?;
     let total_shared_links: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM shares")
         .fetch_one(&state.pool)
         .await?;
-    let total_downloads: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(download_count), 0) FROM shares",
-    )
-    .fetch_one(&state.pool)
-    .await?;
-    let total_uploads: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM audit_logs WHERE action = 'file_upload'",
-    )
-    .fetch_one(&state.pool)
-    .await?;
+    let total_downloads: i64 =
+        sqlx::query_scalar("SELECT COALESCE(SUM(download_count), 0) FROM shares")
+            .fetch_one(&state.pool)
+            .await?;
+    let total_uploads: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM audit_logs WHERE action = 'file_upload'")
+            .fetch_one(&state.pool)
+            .await?;
 
     // Registrations per bucket.
     let reg_rows: Vec<(i64, i64)> = sqlx::query_as(
@@ -122,10 +112,7 @@ pub async fn overview(
     .bind(start)
     .fetch_all(&state.pool)
     .await?;
-    let reg_rows: Vec<(i64, f64)> = reg_rows
-        .iter()
-        .map(|(b, c)| (*b, *c as f64))
-        .collect();
+    let reg_rows: Vec<(i64, f64)> = reg_rows.iter().map(|(b, c)| (*b, *c as f64)).collect();
     let registrations = fill_series(buckets, start, step, &reg_rows);
 
     // Storage added per bucket, then made cumulative.
@@ -178,18 +165,14 @@ pub async fn overview(
     .bind(start)
     .fetch_all(&state.pool)
     .await?;
-    let daily_rows: Vec<(i64, f64)> = daily_rows
-        .iter()
-        .map(|(b, c)| (*b, *c as f64))
-        .collect();
+    let daily_rows: Vec<(i64, f64)> = daily_rows.iter().map(|(b, c)| (*b, *c as f64)).collect();
     let daily_active = fill_series(buckets, start, step, &daily_rows);
 
     // Storage distribution per user.
-    let dist: Vec<(String, i64)> = sqlx::query_as(
-        "SELECT username, quota_used FROM users ORDER BY quota_used DESC LIMIT 10",
-    )
-    .fetch_all(&state.pool)
-    .await?;
+    let dist: Vec<(String, i64)> =
+        sqlx::query_as("SELECT username, quota_used FROM users ORDER BY quota_used DESC LIMIT 10")
+            .fetch_all(&state.pool)
+            .await?;
     let distribution: Vec<_> = dist
         .iter()
         .map(|(u, b)| json!({ "username": u, "bytes": b }))
