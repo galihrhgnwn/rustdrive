@@ -67,6 +67,43 @@ async fn is_ancestor(
     Ok(true)
 }
 
+/// True when another live node in the same parent already uses `name`.
+///
+/// A node's own id can be passed as `self_id` so rename operations do not
+/// see the node itself as a conflict. Deleted (trashed) nodes are ignored.
+async fn sibling_name_conflict(
+    state: &AppState,
+    user_id: i64,
+    parent_id: Option<i64>,
+    name: &str,
+    self_id: i64,
+) -> ApiResult<bool> {
+    let existing: Option<i64> = match parent_id {
+        Some(p) => {
+            sqlx::query_scalar(
+                "SELECT id FROM nodes WHERE user_id = ? AND parent_id = ? AND deleted_at IS NULL \n                 AND name = ? COLLATE NOCASE AND id != ? LIMIT 1",
+            )
+            .bind(user_id)
+            .bind(p)
+            .bind(name)
+            .bind(self_id)
+            .fetch_optional(&state.pool)
+            .await?
+        }
+        None => {
+            sqlx::query_scalar(
+                "SELECT id FROM nodes WHERE user_id = ? AND parent_id IS NULL AND deleted_at IS NULL \n                 AND name = ? COLLATE NOCASE AND id != ? LIMIT 1",
+            )
+            .bind(user_id)
+            .bind(name)
+            .bind(self_id)
+            .fetch_optional(&state.pool)
+            .await?
+        }
+    };
+    Ok(existing.is_some())
+}
+
 #[derive(Deserialize)]
 pub struct CreateFolderBody {
     name: String,
@@ -91,6 +128,20 @@ pub async fn create_file(
     }
     if let Some(p) = body.parent_id {
         ensure_folder(&state, session.user.id, p).await?;
+    }
+    if sibling_name_conflict(
+        &state,
+        session.user.id,
+        body.parent_id,
+        body.name.trim(),
+        -1,
+    )
+    .await?
+    {
+        return Err(ApiError::conflict(
+            "name_conflict",
+            "a file or folder with this name already exists",
+        ));
     }
     let mime = mime_guess::from_path(&body.name)
         .first()
@@ -177,6 +228,20 @@ pub async fn create_folder(
     if let Some(p) = body.parent_id {
         ensure_folder(&state, session.user.id, p).await?;
     }
+    if sibling_name_conflict(
+        &state,
+        session.user.id,
+        body.parent_id,
+        body.name.trim(),
+        -1,
+    )
+    .await?
+    {
+        return Err(ApiError::conflict(
+            "name_conflict",
+            "a file or folder with this name already exists",
+        ));
+    }
     let now = Utc::now().timestamp();
     let id = sqlx::query_scalar::<_, i64>(
         "INSERT INTO nodes (user_id, parent_id, kind, name, stored_name, size_bytes, mime_type, created_at, updated_at) \n         VALUES (?, ?, 'folder', ?, NULL, 0, NULL, ?, ?) RETURNING id",
@@ -243,6 +308,12 @@ pub async fn upload(
     }
     let original = field.file_name().unwrap_or("file").to_string();
     let name = sanitize_filename(&original);
+    if sibling_name_conflict(&state, session.user.id, parent_id, &name, -1).await? {
+        return Err(ApiError::conflict(
+            "name_conflict",
+            "a file or folder with this name already exists",
+        ));
+    }
     let mime = field
         .content_type()
         .map(|s| s.to_string())
@@ -606,6 +677,12 @@ pub async fn patch_node(
         }
         new_parent = target;
     }
+    if sibling_name_conflict(&state, session.user.id, new_parent, &new_name, id).await? {
+        return Err(ApiError::conflict(
+            "name_conflict",
+            "a file or folder with this name already exists",
+        ));
+    }
     let now = Utc::now().timestamp();
     sqlx::query("UPDATE nodes SET name = ?, parent_id = ?, updated_at = ? WHERE id = ?")
         .bind(&new_name)
@@ -773,13 +850,21 @@ pub async fn copy_node(
         // If the parent is inside the copied subtree, map it to the newly
         // created copy; otherwise keep the original parent id.
         let new_parent: Option<i64> = n.parent_id.map(|p| id_map.get(&p).copied().unwrap_or(p));
+        // Only the root of the copy lands in an existing folder, so only its
+        // name can collide with a live sibling. Children are recreated inside
+        // the freshly made folder copies, which are empty.
+        let name = if n.id == node.id {
+            crate::library::resolve_name(&state, session.user.id, new_parent, &n.name, 0).await?
+        } else {
+            n.name.clone()
+        };
         let new_id = if n.kind == "folder" {
             sqlx::query_scalar::<_, i64>(
                     "INSERT INTO nodes (user_id, parent_id, kind, name, stored_name, size_bytes, mime_type, created_at, updated_at) \n                     VALUES (?, ?, 'folder', ?, NULL, 0, NULL, ?, ?) RETURNING id",
                 )
                 .bind(session.user.id)
                 .bind(new_parent)
-                .bind(&n.name)
+                .bind(&name)
                 .bind(now)
                 .bind(now)
                 .fetch_one(&state.pool)
@@ -793,7 +878,7 @@ pub async fn copy_node(
                 )
                 .bind(session.user.id)
                 .bind(new_parent)
-                .bind(&n.name)
+                .bind(&name)
                 .bind(&new_stored)
                 .bind(n.size_bytes)
                 .bind(&n.mime_type)

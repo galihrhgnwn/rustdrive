@@ -172,7 +172,7 @@ async fn purge_node(state: &AppState, node: &Node) -> ApiResult<()> {
     Ok(())
 }
 
-async fn resolve_name(
+pub(crate) async fn resolve_name(
     state: &AppState,
     user_id: i64,
     parent_id: Option<i64>,

@@ -1305,3 +1305,136 @@ async fn upload_with_parent_flow() {
     assert_eq!(items.len(), 1);
     assert_eq!(items[0]["id"].as_i64().unwrap(), nid);
 }
+
+#[tokio::test]
+async fn unique_sibling_names_enforced() {
+    let srv = spawn().await;
+    let c = Client::new();
+    let (_, cookies) = register(&c, &srv.base, "unique").await;
+    let csrf = cookies.get("csrf").cloned().unwrap();
+    let cookie = cookie_header(&cookies);
+
+    let mkfolder = |name: String| {
+        let c = c.clone();
+        let base = srv.base.clone();
+        let cookie = cookie.clone();
+        let csrf = csrf.clone();
+        async move {
+            let r = c
+                .post(format!("{base}/api/folders"))
+                .header("Cookie", &cookie)
+                .header("X-CSRF-Token", &csrf)
+                .json(&json!({"name": name}))
+                .send()
+                .await
+                .unwrap();
+            let status = r.status();
+            let id = if status == 201 {
+                r.json::<Value>().await.unwrap()["node"]["id"].as_i64()
+            } else {
+                None
+            };
+            (status, id)
+        }
+    };
+
+    // Duplicate folder names are rejected, case-insensitively.
+    assert_eq!(mkfolder("dup".to_string()).await.0, 201);
+    assert_eq!(mkfolder("dup".to_string()).await.0, 409);
+    assert_eq!(mkfolder("DUP".to_string()).await.0, 409);
+
+    let (sa, a) = mkfolder("a".to_string()).await;
+    let (sb, b) = mkfolder("b".to_string()).await;
+    assert_eq!(sa, 201);
+    assert_eq!(sb, 201);
+    let a = a.unwrap();
+    let b = b.unwrap();
+
+    // Rename to an existing sibling is rejected; renaming to the same name is fine.
+    let r = c
+        .patch(format!("{}/api/nodes/{b}", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .json(&json!({"name": "a"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 409);
+
+    let r = c
+        .patch(format!("{}/api/nodes/{a}", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .json(&json!({"name": "a"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+
+    let up = |name: &str, bytes: &[u8]| {
+        let c = c.clone();
+        let base = srv.base.clone();
+        let cookie = cookie.clone();
+        let csrf = csrf.clone();
+        let name = name.to_string();
+        let bytes = bytes.to_vec();
+        async move {
+            let form = reqwest::multipart::Form::new().part(
+                "file",
+                reqwest::multipart::Part::bytes(bytes)
+                    .file_name(name)
+                    .mime_str("text/plain")
+                    .unwrap(),
+            );
+            let r = c
+                .post(format!("{base}/api/files"))
+                .header("Cookie", &cookie)
+                .header("X-CSRF-Token", &csrf)
+                .multipart(form)
+                .send()
+                .await
+                .unwrap();
+            let status = r.status();
+            let id = if status == 201 {
+                r.json::<Value>().await.unwrap()["node"]["id"].as_i64()
+            } else {
+                None
+            };
+            (status, id)
+        }
+    };
+
+    // Duplicate upload filenames are rejected.
+    let (s1, fid) = up("same.txt", b"one").await;
+    assert_eq!(s1, 201);
+    let fid = fid.unwrap();
+    assert_eq!(up("same.txt", b"two").await.0, 409);
+
+    // Trashed duplicates do not block a fresh upload.
+    let r = c
+        .delete(format!("{}/api/nodes/{fid}", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    assert_eq!(up("same.txt", b"three").await.0, 201);
+
+    // Copying a file into the same folder auto-dedupes its name.
+    let (s3, copy_id) = up("copy.txt", b"four").await;
+    assert_eq!(s3, 201);
+    let copy_id = copy_id.unwrap();
+    let r = c
+        .post(format!("{}/api/nodes/{copy_id}/copy", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 201);
+    let v: Value = r.json().await.unwrap();
+    let name = v["node"]["name"].as_str().unwrap().to_string();
+    assert_ne!(name, "copy.txt");
+    assert!(name.starts_with("copy.txt"), "got: {name}");
+}

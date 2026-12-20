@@ -7,6 +7,7 @@ Self-hosted, Google Drive-like file storage built with Rust (Axum) + a lightweig
 - User accounts: register, login, logout (sessions are server-side and revocable)
 - File upload/download with drag-and-drop, folders, rename, move, copy, delete
 - Search across your files
+- Unique sibling names enforced on create, rename, and upload; copies and restores auto-dedupe
 - Share links with optional download limit and expiry date
 - Per-user storage quota (default 5 GB, configurable per account)
 - Dark/light/system theme toggle, English/Indonesian interface toggle
