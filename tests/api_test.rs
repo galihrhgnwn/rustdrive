@@ -1438,3 +1438,62 @@ async fn unique_sibling_names_enforced() {
     assert_ne!(name, "copy.txt");
     assert!(name.starts_with("copy.txt"), "got: {name}");
 }
+
+#[tokio::test]
+async fn password_reset_flow() {
+    let srv = spawn().await;
+    let c = Client::new();
+
+    let (status, _) = register(&c, &srv.base, "resetuser").await;
+    assert_eq!(status, 200);
+
+    // Request a reset token for the registered email.
+    let r = c
+        .post(format!("{}/api/auth/forgot-password", srv.base))
+        .json(&json!({"email": "resetuser@example.com"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    let body: Value = r.json().await.unwrap();
+    let token = body["reset_token"].as_str().expect("reset token").to_string();
+
+    // Reset the password with the token.
+    let r = c
+        .post(format!("{}/api/auth/reset-password", srv.base))
+        .json(&json!({"token": token, "new_password": "newsecret123"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    let body: Value = r.json().await.unwrap();
+    assert_eq!(body["ok"].as_bool(), Some(true));
+    // The registration session is revoked by the reset.
+    assert_eq!(body["sessions_revoked"].as_i64(), Some(1));
+
+    // The old password no longer works; the new one does.
+    let (status, _) = login(&c, &srv.base, "resetuser", "secret123").await;
+    assert_eq!(status, 401);
+    let (status, _) = login(&c, &srv.base, "resetuser", "newsecret123").await;
+    assert_eq!(status, 200);
+
+    // A used token is rejected after a successful reset.
+    let r = c
+        .post(format!("{}/api/auth/reset-password", srv.base))
+        .json(&json!({"token": token, "new_password": "anothersecret123"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 400);
+
+    // Unknown addresses get the same 200 envelope without a token.
+    let r = c
+        .post(format!("{}/api/auth/forgot-password", srv.base))
+        .json(&json!({"email": "nobody@example.com"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    let body: Value = r.json().await.unwrap();
+    assert!(body.get("reset_token").is_none());
+}

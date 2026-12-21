@@ -49,9 +49,8 @@
       forgotPassword: 'Forgot password?', forgotTitle: 'Reset password',
       forgotSub: 'Enter your email address and we will send you a reset link.',
       forgotEmailPlaceholder: 'you@example.com', sendResetLink: 'Send reset link',
-      recoveryNotImplemented: 'Password recovery is not implemented yet. No email will be sent.',
+      recoveryNotImplemented: 'This build displays the reset token inline instead of sending email.',
       resetPasswordTitle: 'Set a new password', resetPasswordSub: 'Enter a new password for your account.',
-      resetPlaceholderNote: 'Password reset links are not available yet. Email delivery is not configured, so this form is a placeholder and cannot be submitted.',
       cropTitle: 'Crop photo', cropHint: 'Drag to move, scroll or pinch to zoom.',
       zoomIn: 'Zoom in', zoomOut: 'Zoom out', cropCancel: 'Cancel', cropDone: 'Done',
       badImage: 'That file could not be read as an image.',
@@ -132,9 +131,8 @@
       forgotPassword: 'Lupa kata sandi?', forgotTitle: 'Atur ulang kata sandi',
       forgotSub: 'Masukkan alamat email Anda dan kami akan mengirimkan tautan atur ulang.',
       forgotEmailPlaceholder: 'anda@contoh.com', sendResetLink: 'Kirim tautan atur ulang',
-      recoveryNotImplemented: 'Pemulihan kata sandi belum diimplementasikan. Tidak ada email yang dikirim.',
+      recoveryNotImplemented: 'Build ini menampilkan token atur ulang langsung di layar, bukan mengirim email.',
       resetPasswordTitle: 'Buat kata sandi baru', resetPasswordSub: 'Masukkan kata sandi baru untuk akun Anda.',
-      resetPlaceholderNote: 'Tautan atur ulang kata sandi belum tersedia. Pengiriman email belum dikonfigurasi, jadi formulir ini hanya placeholder dan tidak dapat dikirim.',
       cropTitle: 'Potong foto', cropHint: 'Geser untuk memindahkan, gulir atau cubit untuk memperbesar.',
       zoomIn: 'Perbesar', zoomOut: 'Perkecil', cropCancel: 'Batal', cropDone: 'Selesai',
       badImage: 'File tidak dapat dibaca sebagai gambar.',
@@ -2230,6 +2228,7 @@
   }
 
   function openForgotModal() {
+    let resetToken = null;
     const ov = openModal(`
       <div class="modal">
         <h2>${esc(t('forgotTitle'))}</h2>
@@ -2248,34 +2247,48 @@
         <div id="forgot-step-reset" style="display:none">
           <h3 class="reset-title">${esc(t('resetPasswordTitle'))}</h3>
           <p class="auth-sub">${esc(t('resetPasswordSub'))}</p>
-          <div class="notice">${esc(t('recoveryNotImplemented'))} ${esc(t('resetPlaceholderNote'))}</div>
+          <div class="notice">${esc(t('recoveryNotImplemented'))}</div>
           ${pwField('resetnew', t('newPassword'), 'new-password')}
           ${pwField('resetconfirm', t('confirmPassword'), 'new-password')}
+          <div class="form-error" id="forgot-reset-error"></div>
           <div class="modal-actions">
-            <button class="btn btn-primary btn-block" type="button" disabled>${esc(t('saveChanges'))}</button>
+            <button class="btn btn-ghost" data-close>${esc(t('cancelText'))}</button>
+            <button class="btn btn-primary" id="reset-submit">${esc(t('saveChanges'))}</button>
           </div>
         </div>
       </div>`);
-    ov.querySelector('[data-close]').onclick = closeModal;
+    ov.querySelectorAll('[data-close]').forEach(b => b.onclick = closeModal);
     bindPwToggles(ov);
     ov.querySelector('#forgot-submit').onclick = async () => {
       const errEl = ov.querySelector('#forgot-error');
       errEl.textContent = '';
       const email = ov.querySelector('#forgot-email').value.trim();
-      if (!email) { errEl.textContent = t('errors.invalidInput'); return; }
+      if (!email || !/.+@.+/.test(email)) { errEl.textContent = t('errors.invalidInput'); return; }
       try {
-        await api('/api/auth/forgot-password', { method: 'POST', json: { email } });
-        errEl.style.display = 'none';
+        const data = await api('/api/auth/forgot-password', { method: 'POST', json: { email } });
+        if (!data.reset_token) { errEl.textContent = t('errors.generic'); return; }
+        resetToken = data.reset_token;
         ov.querySelector('#forgot-step-email').style.display = 'none';
         ov.querySelector('#forgot-step-reset').style.display = 'block';
+        ov.querySelector('#pw-resetnew').focus();
       } catch (err) {
-        if (err.status === 501) {
-          errEl.style.display = 'none';
-          ov.querySelector('#forgot-step-email').style.display = 'none';
-          ov.querySelector('#forgot-step-reset').style.display = 'block';
-        } else {
-          errEl.textContent = err.message;
-        }
+        errEl.textContent = err.message;
+      }
+    };
+    ov.querySelector('#reset-submit').onclick = async () => {
+      const errEl = ov.querySelector('#forgot-reset-error');
+      errEl.textContent = '';
+      const p1 = ov.querySelector('#pw-resetnew').value;
+      const p2 = ov.querySelector('#pw-resetconfirm').value;
+      if (!p1 || p1.length < 8) { errEl.textContent = t('passwordHint'); return; }
+      if (p1 !== p2) { errEl.textContent = t('passwordMismatch'); return; }
+      if (!resetToken) { errEl.textContent = t('errors.generic'); return; }
+      try {
+        await api('/api/auth/reset-password', { method: 'POST', json: { token: resetToken, new_password: p1 } });
+        closeModal();
+        toast(t('passwordChanged'), 'success');
+      } catch (err) {
+        errEl.textContent = err.message;
       }
     };
   }

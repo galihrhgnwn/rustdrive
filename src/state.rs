@@ -120,7 +120,9 @@ const SCHEMA: [&str; 16] = [
         last_activity_at INTEGER,
         must_change_password INTEGER NOT NULL DEFAULT 0,
         twofa_secret TEXT,
-        twofa_enabled INTEGER NOT NULL DEFAULT 0
+        twofa_enabled INTEGER NOT NULL DEFAULT 0,
+        reset_token_hash TEXT,
+        reset_expires_at INTEGER
     )",
     "CREATE TABLE IF NOT EXISTS sessions (
         token_hash TEXT PRIMARY KEY,
@@ -261,6 +263,8 @@ pub async fn init_pool(data_dir: &std::path::Path) -> anyhow::Result<SqlitePool>
         "ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE users ADD COLUMN twofa_secret TEXT",
         "ALTER TABLE users ADD COLUMN twofa_enabled INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE users ADD COLUMN reset_token_hash TEXT",
+        "ALTER TABLE users ADD COLUMN reset_expires_at INTEGER",
         "ALTER TABLE sessions ADD COLUMN ip TEXT",
         "ALTER TABLE sessions ADD COLUMN user_agent TEXT",
         "ALTER TABLE sessions ADD COLUMN device TEXT",

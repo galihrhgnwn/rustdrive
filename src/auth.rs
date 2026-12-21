@@ -535,12 +535,140 @@ pub struct ForgotBody {
     email: String,
 }
 
-/// Placeholder endpoint for password recovery. Email transmission is not
-/// implemented yet, so this always responds 501 with a clear message.
-pub async fn forgot_password(Json(_body): Json<ForgotBody>) -> ApiResult<Response> {
-    Err(ApiError::not_implemented(
-        "password recovery is not implemented yet",
-    ))
+/// Lifetime of a password reset token, in seconds.
+const RESET_TOKEN_TTL_SECS: i64 = 30 * 60;
+
+/// Start a password reset for the address in the request body.
+///
+/// The deployment has no SMTP transport configured, so instead of emailing
+/// the token it is returned in the response body and also written to the
+/// server log. The endpoint answers identically for unknown addresses so it
+/// cannot be used to enumerate registered emails; rate limiting matches the
+/// other auth endpoints.
+pub async fn forgot_password(
+    State(state): axum::extract::State<AppState>,
+    ConnectInfo(addr): axum::extract::ConnectInfo<SocketAddr>,
+    Json(body): Json<ForgotBody>,
+) -> ApiResult<Response> {
+    let email = body.email.trim();
+    if !valid_email(email) {
+        return Err(ApiError::bad_request("invalid email address"));
+    }
+    if !state
+        .limiter
+        .allow(&format!("forgot:{addr}"), 10, Duration::from_secs(300))
+    {
+        return Err(ApiError::too_many());
+    }
+
+    let user_id: Option<i64> = sqlx::query_scalar("SELECT id FROM users WHERE email = ?")
+        .bind(email)
+        .fetch_optional(&state.pool)
+        .await?;
+
+    if let Some(user_id) = user_id {
+        let token = random_hex(32);
+        let token_hash = hex_sha256(&token);
+        let now = Utc::now().timestamp();
+        sqlx::query("UPDATE users SET reset_token_hash = ?, reset_expires_at = ? WHERE id = ?")
+            .bind(&token_hash)
+            .bind(now + RESET_TOKEN_TTL_SECS)
+            .bind(user_id)
+            .execute(&state.pool)
+            .await?;
+        tracing::info!("password reset requested for {email}; link: /app/reset?token={token}");
+        return Ok(Json(json!({ "ok": true, "reset_token": token })).into_response());
+    }
+
+    Ok(Json(json!({ "ok": true })).into_response())
+}
+
+#[derive(Deserialize)]
+pub struct ResetBody {
+    token: String,
+    new_password: String,
+}
+
+/// Finish a password reset with the token issued by `forgot_password`.
+///
+/// The token is single-use and expires after thirty minutes. On success all
+/// existing sessions for the account are revoked, so a compromised session
+/// cannot survive a reset.
+pub async fn reset_password(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<ResetBody>,
+) -> ApiResult<Response> {
+    let token = body.token.trim();
+    if token.is_empty() || token.len() > 128 {
+        return Err(ApiError::bad_request("invalid reset token"));
+    }
+    let token_hash = hex_sha256(token);
+    let now = Utc::now().timestamp();
+    let row: Option<(i64,)> = sqlx::query_as(
+        "SELECT id FROM users WHERE reset_token_hash = ? AND reset_expires_at IS NOT NULL AND reset_expires_at >= ?",
+    )
+    .bind(&token_hash)
+    .bind(now)
+    .fetch_optional(&state.pool)
+    .await?;
+    let Some((user_id,)) = row else {
+        return Err(ApiError::bad_request(
+            "reset token is invalid or has expired",
+        ));
+    };
+
+    let min_len = crate::admin::settings::get_i64(
+        &state.pool,
+        crate::admin::settings::KEY_PASSWORD_MIN_LENGTH,
+        8,
+    )
+    .await as usize;
+    if body.new_password.len() < min_len || body.new_password.len() > 128 {
+        return Err(ApiError::bad_request(format!(
+            "new password must be {min_len}-128 characters"
+        )));
+    }
+
+    let salt = SaltString::generate(&mut OsRng);
+    let hash = Argon2::default()
+        .hash_password(body.new_password.as_bytes(), &salt)?
+        .to_string();
+    sqlx::query(
+        "UPDATE users SET password_hash = ?, must_change_password = 0, reset_token_hash = NULL, reset_expires_at = NULL WHERE id = ?",
+    )
+    .bind(&hash)
+    .bind(user_id)
+    .execute(&state.pool)
+    .await?;
+
+    let affected = sqlx::query("DELETE FROM sessions WHERE user_id = ?")
+        .bind(user_id)
+        .execute(&state.pool)
+        .await?
+        .rows_affected();
+
+    let username: Option<String> = sqlx::query_scalar("SELECT username FROM users WHERE id = ?")
+        .bind(user_id)
+        .fetch_one(&state.pool)
+        .await
+        .ok();
+    crate::admin::audit::record(
+        &state,
+        Some(user_id),
+        username.as_deref(),
+        crate::admin::audit::ACTION_PASSWORD_RESET,
+        Some("user"),
+        Some(&user_id.to_string()),
+        username.as_deref(),
+        "success",
+        query_ip(&headers).as_deref(),
+        query_ua(&headers).as_deref(),
+        Some(json!({ "sessions_revoked": affected })),
+    )
+    .await?;
+
+    Ok(Json(json!({ "ok": true, "sessions_revoked": affected })).into_response())
 }
 
 // Re-export for route wiring

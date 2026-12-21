@@ -95,6 +95,7 @@ pub fn build_app(state: AppState) -> Router {
         .route("/api/me/2fa/enable", post(account::twofa_enable))
         .route("/api/me/2fa/disable", post(account::twofa_disable))
         .route("/api/auth/forgot-password", post(auth::forgot_password))
+        .route("/api/auth/reset-password", post(auth::reset_password))
         .route("/api/files", post(files::upload))
         .route("/api/files/create", post(files::create_file))
         .route("/api/folders", post(files::create_folder))
