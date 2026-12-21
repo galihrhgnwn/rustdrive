@@ -1456,7 +1456,10 @@ async fn password_reset_flow() {
         .unwrap();
     assert_eq!(r.status(), 200);
     let body: Value = r.json().await.unwrap();
-    let token = body["reset_token"].as_str().expect("reset token").to_string();
+    let token = body["reset_token"]
+        .as_str()
+        .expect("reset token")
+        .to_string();
 
     // Reset the password with the token.
     let r = c
