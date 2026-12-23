@@ -2,6 +2,17 @@
 
 All notable changes to RustDrive are listed here, grouped by release version. The project follows feature-stage versions rather than strict semver.
 
+## [Unreleased]
+
+Changes merged after v0.9.0 that are pending the next release.
+
+- Password recovery with single-use reset tokens, IP rate limiting, and
+  session revocation on reset (2026-12-21).
+- Unique sibling names enforced on create, rename, upload, copy, and restore.
+- Background trash reaper that purges expired trashed items on a fixed interval
+  (configurable via `RUSTDRIVE_TRASH_REAP_INTERVAL_SECS`).
+- CI workflow building and testing on stable.
+
 ## [v0.1.0] - 2026-12-14
 
 Multi-user file storage foundation.

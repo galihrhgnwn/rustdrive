@@ -24,6 +24,21 @@ Self-hosted, Google Drive-like file storage built with Rust (Axum) + a lightweig
 | Password hashing | Argon2id |
 | File storage | `data/files/` on disk, random UUID blob names |
 
+## Architecture
+
+```mermaid
+flowchart TD
+    U[Browser SPA] -->|HTTP| R[Axum Router]
+    A[Admin SPA] -->|HTTP| R
+    R --> MW[Maintenance and policy middleware]
+    MW --> H[API handlers<br/>auth, files, share, library, admin]
+    H --> S[AppState]
+    S --> DB[(SQLite<br/>metadata, sessions, settings)]
+    S --> FS[(Disk blobs<br/>files, versions, avatars)]
+    S --> LM[Rate limiter]
+    S --> BG[Background tasks<br/>system sampler, trash reaper]
+```
+
 ## Quick start
 
 ```bash
