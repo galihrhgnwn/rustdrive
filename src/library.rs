@@ -111,7 +111,7 @@ pub(crate) fn categorize(name: &str, mime: Option<&str>) -> &'static str {
     }
 }
 
-async fn purge_expired(state: &AppState, now: i64) -> ApiResult<()> {
+pub(crate) async fn purge_expired(state: &AppState, now: i64) -> ApiResult<()> {
     let retention = state.config.trash_retention_days.saturating_mul(86400);
     let cutoff = now.saturating_sub(retention);
     let rows: Vec<Node> =

@@ -10,6 +10,7 @@ pub struct Config {
     pub cookie_secure: bool,
     pub session_ttl_hours: i64,
     pub trash_retention_days: i64,
+    pub reap_interval_secs: u64,
 }
 
 impl Config {
@@ -39,6 +40,10 @@ impl Config {
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(30);
+        let reap_interval_secs: u64 = env::var("RUSTDRIVE_TRASH_REAP_INTERVAL_SECS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(3600);
         Self {
             port,
             data_dir,
@@ -47,6 +52,7 @@ impl Config {
             cookie_secure,
             session_ttl_hours,
             trash_retention_days,
+            reap_interval_secs,
         }
     }
 }

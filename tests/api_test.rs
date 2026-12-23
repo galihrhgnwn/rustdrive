@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use reqwest::Client;
+use rustdrive::config::Config;
 use serde_json::{json, Value};
 
 struct TestServer {
@@ -13,9 +14,9 @@ struct TestServer {
     _guard: tempfile::TempDir,
 }
 
-async fn spawn() -> TestServer {
+async fn spawn_with_config(config: Config) -> TestServer {
     let tmp = tempfile::tempdir().unwrap();
-    let state = rustdrive::state::AppState::new(tmp.path().to_path_buf())
+    let state = rustdrive::state::AppState::with_config(tmp.path().to_path_buf(), config)
         .await
         .expect("state init");
     let app = rustdrive::build_app(state);
@@ -38,6 +39,10 @@ async fn spawn() -> TestServer {
         data_dir: tmp.path().to_path_buf(),
         _guard: tmp,
     }
+}
+
+async fn spawn() -> TestServer {
+    spawn_with_config(Config::from_env()).await
 }
 
 fn parse_set_cookies(resp: &reqwest::Response) -> HashMap<String, String> {
@@ -1499,4 +1504,69 @@ async fn password_reset_flow() {
     assert_eq!(r.status(), 200);
     let body: Value = r.json().await.unwrap();
     assert!(body.get("reset_token").is_none());
+}
+
+#[tokio::test]
+async fn trash_reaper_flow() {
+    let mut config = Config::from_env();
+    config.trash_retention_days = 0;
+    config.reap_interval_secs = 1;
+    let srv = spawn_with_config(config).await;
+    let c = Client::new();
+    let (_, cookies) = register(&c, &srv.base, "reaper").await;
+    let csrf = cookies.get("csrf").cloned().unwrap();
+    let cookie = cookie_header(&cookies);
+
+    let fid = {
+        let form = reqwest::multipart::Form::new().part(
+            "file",
+            reqwest::multipart::Part::bytes(b"doomed".to_vec())
+                .file_name("doomed.txt")
+                .mime_str("text/plain")
+                .unwrap(),
+        );
+        let r = c
+            .post(format!("{}/api/files", srv.base))
+            .header("Cookie", &cookie)
+            .header("X-CSRF-Token", &csrf)
+            .multipart(form)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 201);
+        r.json::<Value>().await.unwrap()["node"]["id"]
+            .as_i64()
+            .unwrap()
+    };
+
+    // Trash the file (soft delete).
+    let r = c
+        .delete(format!("{}/api/nodes/{fid}", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+
+    // Let the background reaper (1s interval) sweep. The trash view is
+    // deliberately not opened because the lazy purge in list_trash would
+    // mask a dead background task.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+
+    // The node row must be gone from the database.
+    let opts = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(srv.data_dir.join("app.db"))
+        .read_only(true);
+    let pool = sqlx::SqlitePool::connect_with(opts).await.unwrap();
+    let remaining: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM nodes WHERE id = ?")
+        .bind(fid)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(remaining, 0);
+
+    // And the stored blob must be removed from disk.
+    let blobs = std::fs::read_dir(srv.data_dir.join("files")).unwrap();
+    assert_eq!(blobs.count(), 0);
 }

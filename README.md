@@ -8,6 +8,7 @@ Self-hosted, Google Drive-like file storage built with Rust (Axum) + a lightweig
 - File upload/download with drag-and-drop, folders, rename, move, copy, delete
 - Search across your files
 - Unique sibling names enforced on create, rename, and upload; copies and restores auto-dedupe
+- Trash with automatic background purge of expired items (retention configurable)
 - Share links with optional download limit and expiry date
 - Per-user storage quota (default 5 GB, configurable per account)
 - Dark/light/system theme toggle, English/Indonesian interface toggle
@@ -45,6 +46,8 @@ Open http://localhost:8080 in a browser.
 | `RUSTDRIVE_MAX_UPLOAD_MB` | `200` | Max single-upload size in MB |
 | `RUSTDRIVE_COOKIE_SECURE` | `false` | Set `1`/`true` when serving behind HTTPS |
 | `RUSTDRIVE_SESSION_TTL_HOURS` | `720` | Session lifetime in hours (default 30 days) |
+| `RUSTDRIVE_TRASH_RETENTION_DAYS` | `30` | Days to keep trashed files before they are purged automatically |
+| `RUSTDRIVE_TRASH_REAP_INTERVAL_SECS` | `3600` | Interval in seconds between background trash reaper sweeps |
 
 ## Running behind a reverse proxy (recommended)
 

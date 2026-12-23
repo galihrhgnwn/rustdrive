@@ -25,7 +25,12 @@ pub struct AppState {
 
 impl AppState {
     pub async fn new(data_dir: PathBuf) -> anyhow::Result<Self> {
-        let config = Config::from_env();
+        Self::with_config(data_dir, Config::from_env()).await
+    }
+
+    /// Build app state from explicit settings. Production uses [`Self::new`];
+    /// tests use this to drive short timers such as the trash reaper.
+    pub async fn with_config(data_dir: PathBuf, config: Config) -> anyhow::Result<Self> {
         let pool = init_pool(&data_dir).await?;
         let files_dir = data_dir.join("files");
         tokio::fs::create_dir_all(&files_dir).await?;
@@ -47,6 +52,7 @@ impl AppState {
             sys_samples: Arc::new(Mutex::new(VecDeque::with_capacity(288))),
         };
         start_sampler(state.clone());
+        start_trash_reaper(state.clone());
         Ok(state)
     }
 
@@ -96,6 +102,26 @@ fn start_sampler(state: AppState) {
             q.push_back(sample);
             while q.len() > 288 {
                 q.pop_front();
+            }
+        }
+    });
+}
+
+/// Sweep expired trash on a fixed interval so abandoned files are reclaimed
+/// even when nobody opens the trash view. The first pass is delayed by one
+/// interval so a fresh boot does not immediately scan storage.
+fn start_trash_reaper(state: AppState) {
+    let interval_secs = state.config.reap_interval_secs.max(1);
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval_at(
+            tokio::time::Instant::now() + Duration::from_secs(interval_secs),
+            Duration::from_secs(interval_secs),
+        );
+        loop {
+            interval.tick().await;
+            let now = chrono::Utc::now().timestamp();
+            if let Err(err) = crate::library::purge_expired(&state, now).await {
+                tracing::warn!("trash reaper sweep failed: {err:?}");
             }
         }
     });
