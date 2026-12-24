@@ -10,6 +10,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::net::SocketAddr;
 use std::time::Duration;
+use subtle::ConstantTimeEq;
 
 use crate::admin::{classify_ua, query_ip, query_ua};
 use crate::error::{ApiError, ApiResult};
@@ -137,6 +138,33 @@ fn valid_password(p: &str) -> bool {
     (8..=128).contains(&p.len())
 }
 
+const OTP_TTL_SECS: i64 = 10 * 60;
+
+fn otp_code() -> String {
+    use rand_core::RngCore;
+    format!("{:06}", OsRng.next_u32() % 1_000_000)
+}
+
+/// Create a short-lived email verification challenge for a pending account.
+/// Returns the raw token handed to the client and the code sent by mail.
+async fn issue_otp(state: &AppState, user_id: i64) -> ApiResult<(String, String)> {
+    let token = random_hex(16);
+    let code = otp_code();
+    let token_hash = hex_sha256(&token);
+    let code_hash = hex_sha256(&code);
+    let now = Utc::now().timestamp();
+    sqlx::query(
+        "UPDATE users SET verify_token_hash = ?, verify_code_hash = ?, verify_expires_at = ? WHERE id = ?",
+    )
+    .bind(&token_hash)
+    .bind(&code_hash)
+    .bind(now + OTP_TTL_SECS)
+    .bind(user_id)
+    .execute(&state.pool)
+    .await?;
+    Ok((token, code))
+}
+
 #[derive(Deserialize)]
 pub struct RegisterBody {
     username: String,
@@ -203,8 +231,13 @@ pub async fn register(
     let quota = settings::get_i64(&state.pool, KEY_DEFAULT_QUOTA_BYTES, 5368709120)
         .await
         .max(-1);
+    let email_verified = if state.config.email_verification_enabled {
+        0
+    } else {
+        1
+    };
     let user_id = sqlx::query_scalar::<_, i64>(
-        "INSERT INTO users (username, email, password_hash, role, quota_bytes, created_at) VALUES (?, ?, ?, ?, ?, ?) \n         RETURNING id",
+        "INSERT INTO users (username, email, password_hash, role, quota_bytes, created_at, email_verified) VALUES (?, ?, ?, ?, ?, ?, ?) \n         RETURNING id",
     )
     .bind(username)
     .bind(email)
@@ -212,8 +245,44 @@ pub async fn register(
     .bind(role)
     .bind(quota)
     .bind(now)
+    .bind(email_verified)
     .fetch_one(&state.pool)
     .await?;
+
+    crate::admin::audit::record(
+        &state,
+        Some(user_id),
+        Some(email),
+        crate::admin::audit::ACTION_ADMIN_ACTION,
+        Some("user"),
+        Some(&user_id.to_string()),
+        Some(email),
+        if email_verified == 0 {
+            "pending"
+        } else {
+            "success"
+        },
+        query_ip(&headers).as_deref(),
+        query_ua(&headers).as_deref(),
+        Some(json!({ "action": "register", "email_verification": email_verified == 0 })),
+    )
+    .await?;
+
+    // With email verification enabled the account stays pending until the
+    // one-time code is confirmed, so no session is issued yet.
+    if state.config.email_verification_enabled {
+        let (vtoken, code) = issue_otp(&state, user_id).await?;
+        state
+            .mailer
+            .send_otp(email, username, &code)
+            .await
+            .map_err(ApiError::internal)?;
+        return Ok(Json(json!({
+            "otp_pending": true,
+            "verify_token": vtoken,
+        }))
+        .into_response());
+    }
 
     let (token, csrf) = issue_session(
         &state.pool,
@@ -228,20 +297,6 @@ pub async fn register(
         .fetch_one(&state.pool)
         .await?;
     let dto: UserDto = user.clone().into();
-    crate::admin::audit::record(
-        &state,
-        Some(user_id),
-        Some(&user.username),
-        crate::admin::audit::ACTION_ADMIN_ACTION,
-        Some("user"),
-        Some(&user_id.to_string()),
-        Some(&user.username),
-        "success",
-        query_ip(&headers).as_deref(),
-        query_ua(&headers).as_deref(),
-        Some(json!({ "action": "register" })),
-    )
-    .await?;
     let mut resp = Json(json!({ "user": dto })).into_response();
     append_session_cookies(&mut resp, &token, &csrf, &state);
     Ok(resp)
@@ -450,6 +505,22 @@ pub async fn login(
             "account_suspended",
             "this account is suspended",
         ));
+    }
+
+    // A registered-but-unverified account cannot receive a session; instead a
+    // fresh OTP challenge is issued so the user can finish verification.
+    if state.config.email_verification_enabled && user.email_verified == 0 {
+        let (vtoken, code) = issue_otp(&state, user.id).await?;
+        state
+            .mailer
+            .send_otp(&user.email, &user.username, &code)
+            .await
+            .map_err(ApiError::internal)?;
+        return Ok(Json(json!({
+            "otp_pending": true,
+            "verify_token": vtoken,
+        }))
+        .into_response());
     }
 
     let (token, csrf) = issue_session(
@@ -669,6 +740,81 @@ pub async fn reset_password(
     .await?;
 
     Ok(Json(json!({ "ok": true, "sessions_revoked": affected })).into_response())
+}
+
+#[derive(Deserialize)]
+pub struct VerifyOtpBody {
+    token: String,
+    code: String,
+}
+
+/// Confirm a registration email address with the one-time code sent by the
+/// mailer. On success the account becomes active and a normal session is
+/// issued. Codes expire after ten minutes and are single-use.
+pub async fn verify_otp(
+    State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<VerifyOtpBody>,
+) -> ApiResult<Response> {
+    let token = body.token.trim();
+    let code = body.code.trim();
+    if !state
+        .limiter
+        .allow(&format!("verify-otp:{addr}"), 5, Duration::from_secs(300))
+    {
+        return Err(ApiError::too_many());
+    }
+    if token.is_empty() || token.len() > 128 {
+        return Err(ApiError::bad_request("invalid verification token"));
+    }
+    if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(ApiError::bad_request("verification code must be 6 digits"));
+    }
+    let token_hash = hex_sha256(token);
+    let now = Utc::now().timestamp();
+    let row: Option<(i64, String)> = sqlx::query_as(
+        "SELECT id, verify_code_hash FROM users WHERE verify_token_hash = ? AND verify_expires_at IS NOT NULL AND verify_expires_at >= ?",
+    )
+    .bind(&token_hash)
+    .bind(now)
+    .fetch_optional(&state.pool)
+    .await?;
+    let Some((user_id, correct_hash)) = row else {
+        return Err(ApiError::bad_request(
+            "verification token is invalid or has expired",
+        ));
+    };
+    let supplied_hash = hex_sha256(code);
+    let code_matches = supplied_hash.len() == correct_hash.len()
+        && bool::from(supplied_hash.as_bytes().ct_eq(correct_hash.as_bytes()));
+    if !code_matches {
+        return Err(ApiError::bad_request("incorrect verification code"));
+    }
+
+    sqlx::query(
+        "UPDATE users SET email_verified = 1, verify_token_hash = NULL, verify_code_hash = NULL, verify_expires_at = NULL WHERE id = ?",
+    )
+    .bind(user_id)
+    .execute(&state.pool)
+    .await?;
+
+    let user: User = sqlx::query_as("SELECT * FROM users WHERE id = ?")
+        .bind(user_id)
+        .fetch_one(&state.pool)
+        .await?;
+    let (token, csrf) = issue_session(
+        &state.pool,
+        user_id,
+        state.config.session_ttl_hours,
+        query_ip(&headers),
+        query_ua(&headers),
+    )
+    .await?;
+    let dto: UserDto = user.into();
+    let mut resp = Json(json!({ "user": dto })).into_response();
+    append_session_cookies(&mut resp, &token, &csrf, &state);
+    Ok(resp)
 }
 
 // Re-export for route wiring

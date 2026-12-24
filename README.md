@@ -11,6 +11,7 @@ Self-hosted, Google Drive-like file storage built with Rust (Axum) + a lightweig
 - Trash with automatic background purge of expired items (retention configurable)
 - Share links with optional download limit and expiry date
 - Download a whole folder as a ZIP archive
+- Email verification on signup with a one-time code via Brevo (optional)
 - Per-user storage quota (default 5 GB, configurable per account)
 - Dark/light/system theme toggle, English/Indonesian interface toggle
 - Security: Argon2id password hashing, session cookies (HttpOnly + SameSite), CSRF tokens on every mutation, SQL parameter binding throughout, files stored under random UUID names, rate-limited auth endpoints
@@ -64,6 +65,10 @@ Open http://localhost:8080 in a browser.
 | `RUSTDRIVE_SESSION_TTL_HOURS` | `720` | Session lifetime in hours (default 30 days) |
 | `RUSTDRIVE_TRASH_RETENTION_DAYS` | `30` | Days to keep trashed files before they are purged automatically |
 | `RUSTDRIVE_TRASH_REAP_INTERVAL_SECS` | `3600` | Interval in seconds between background trash reaper sweeps |
+| `RUSTDRIVE_EMAIL_VERIFICATION_ENABLED` | `false` | Require a one-time code sent to the email on signup |
+| `RUSTDRIVE_BREVO_API_KEY` | (none) | Brevo transactional email API key used to deliver verification codes |
+| `RUSTDRIVE_MAIL_FROM_NAME` | `RustDrive` | Sender name on verification emails |
+| `RUSTDRIVE_MAIL_FROM_EMAIL` | `noreply@example.com` | Verified sender address on the Brevo account |
 
 ## Running behind a reverse proxy (recommended)
 

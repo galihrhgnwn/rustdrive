@@ -11,6 +11,10 @@ pub struct Config {
     pub session_ttl_hours: i64,
     pub trash_retention_days: i64,
     pub reap_interval_secs: u64,
+    pub email_verification_enabled: bool,
+    pub brevo_api_key: Option<String>,
+    pub mail_from_name: String,
+    pub mail_from_email: String,
 }
 
 impl Config {
@@ -44,6 +48,16 @@ impl Config {
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(3600);
+        let email_verification_enabled = env::var("RUSTDRIVE_EMAIL_VERIFICATION_ENABLED")
+            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false);
+        let brevo_api_key = env::var("RUSTDRIVE_BREVO_API_KEY")
+            .ok()
+            .filter(|v| !v.is_empty());
+        let mail_from_name =
+            env::var("RUSTDRIVE_MAIL_FROM_NAME").unwrap_or_else(|_| "RustDrive".to_string());
+        let mail_from_email = env::var("RUSTDRIVE_MAIL_FROM_EMAIL")
+            .unwrap_or_else(|_| "noreply@example.com".to_string());
         Self {
             port,
             data_dir,
@@ -53,6 +67,10 @@ impl Config {
             session_ttl_hours,
             trash_retention_days,
             reap_interval_secs,
+            email_verification_enabled,
+            brevo_api_key,
+            mail_from_name,
+            mail_from_email,
         }
     }
 }

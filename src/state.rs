@@ -6,6 +6,7 @@ use std::time::Duration;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool};
 
 use crate::config::Config;
+use crate::mail::Mailer;
 use crate::ratelimit::RateLimiter;
 
 #[derive(Clone)]
@@ -17,6 +18,7 @@ pub struct AppState {
     pub versions_dir: PathBuf,
     pub data_dir: PathBuf,
     pub limiter: Arc<RateLimiter>,
+    pub mailer: Arc<dyn Mailer>,
     /// Last network counters and timestamp, used to compute KB/s deltas.
     pub net_prev: Arc<Mutex<(u64, u64, i64)>>,
     /// Rolling ring buffer of system samples for admin charts (30s interval).
@@ -31,6 +33,17 @@ impl AppState {
     /// Build app state from explicit settings. Production uses [`Self::new`];
     /// tests use this to drive short timers such as the trash reaper.
     pub async fn with_config(data_dir: PathBuf, config: Config) -> anyhow::Result<Self> {
+        let mailer = crate::mail::from_config(&config);
+        Self::with_config_ext(data_dir, config, mailer).await
+    }
+
+    /// Build app state with an explicit mailer, used by integration tests to
+    /// capture outbound verification codes without hitting Brevo.
+    pub async fn with_config_ext(
+        data_dir: PathBuf,
+        config: Config,
+        mailer: Arc<dyn Mailer>,
+    ) -> anyhow::Result<Self> {
         let pool = init_pool(&data_dir).await?;
         let files_dir = data_dir.join("files");
         tokio::fs::create_dir_all(&files_dir).await?;
@@ -48,6 +61,7 @@ impl AppState {
             versions_dir,
             data_dir,
             limiter: Arc::new(RateLimiter::new()),
+            mailer,
             net_prev: Arc::new(Mutex::new((0, 0, now))),
             sys_samples: Arc::new(Mutex::new(VecDeque::with_capacity(288))),
         };
@@ -148,7 +162,11 @@ const SCHEMA: [&str; 16] = [
         twofa_secret TEXT,
         twofa_enabled INTEGER NOT NULL DEFAULT 0,
         reset_token_hash TEXT,
-        reset_expires_at INTEGER
+        reset_expires_at INTEGER,
+        email_verified INTEGER NOT NULL DEFAULT 1,
+        verify_token_hash TEXT,
+        verify_code_hash TEXT,
+        verify_expires_at INTEGER
     )",
     "CREATE TABLE IF NOT EXISTS sessions (
         token_hash TEXT PRIMARY KEY,
@@ -291,6 +309,10 @@ pub async fn init_pool(data_dir: &std::path::Path) -> anyhow::Result<SqlitePool>
         "ALTER TABLE users ADD COLUMN twofa_enabled INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE users ADD COLUMN reset_token_hash TEXT",
         "ALTER TABLE users ADD COLUMN reset_expires_at INTEGER",
+        "ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 1",
+        "ALTER TABLE users ADD COLUMN verify_token_hash TEXT",
+        "ALTER TABLE users ADD COLUMN verify_code_hash TEXT",
+        "ALTER TABLE users ADD COLUMN verify_expires_at INTEGER",
         "ALTER TABLE sessions ADD COLUMN ip TEXT",
         "ALTER TABLE sessions ADD COLUMN user_agent TEXT",
         "ALTER TABLE sessions ADD COLUMN device TEXT",

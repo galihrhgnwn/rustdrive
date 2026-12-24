@@ -14,6 +14,8 @@ Changes merged after v0.9.0 that are pending the next release.
 - Folder download as a single ZIP archive, streamed from a temporary file.
 - Share links: plain files redirect straight to the download, and audio/video
   shares render an inline player with HTTP range support for seeking.
+- Email verification on signup: a one-time code is sent via Brevo and the
+  account stays pending until verified; logging in while pending re-sends.
 - CI workflow building and testing on stable.
 
 ## [v0.1.0] - 2026-12-14

@@ -1,7 +1,8 @@
 // Integration tests for RustDrive. Each test spawns its own server with a
 // temporary data directory, isolated from all others.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
 use std::time::Duration;
 
 use reqwest::Client;
@@ -1783,4 +1784,190 @@ async fn share_media_preview() {
     let v: Value = r.json().await.unwrap();
     assert_eq!(v["mime_type"], "audio/mpeg");
     assert_eq!(v["media"], "audio");
+}
+
+/// In-memory mailer for registration OTP tests. Records the recipient and the
+/// six-digit code exactly as the server would hand them to Brevo.
+#[derive(Clone)]
+struct FakeMailer {
+    sent: Arc<std::sync::Mutex<VecDeque<(String, String)>>>,
+}
+
+impl rustdrive::mail::Mailer for FakeMailer {
+    fn send_otp(&self, email: &str, _name: &str, code: &str) -> rustdrive::mail::SendOtpFut {
+        let sent = self.sent.clone();
+        let email = email.to_string();
+        let code = code.to_string();
+        Box::pin(async move {
+            sent.lock().unwrap().push_back((email, code));
+            Ok(())
+        })
+    }
+}
+
+async fn spawn_with_mailer(config: Config, mailer: Arc<dyn rustdrive::mail::Mailer>) -> TestServer {
+    let tmp = tempfile::tempdir().unwrap();
+    let state =
+        rustdrive::state::AppState::with_config_ext(tmp.path().to_path_buf(), config, mailer)
+            .await
+            .expect("state init");
+    let app = rustdrive::build_app(state);
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let l = tokio::net::TcpListener::from_std(listener).unwrap();
+        axum::serve(
+            l,
+            app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .await
+        .expect("server");
+    });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    TestServer {
+        base: format!("http://{addr}"),
+        data_dir: tmp.path().to_path_buf(),
+        _guard: tmp,
+    }
+}
+
+#[tokio::test]
+async fn register_otp_flow() {
+    let mut config = Config::from_env();
+    config.email_verification_enabled = true;
+    let mailer = FakeMailer {
+        sent: Arc::new(std::sync::Mutex::new(VecDeque::new())),
+    };
+    let srv = spawn_with_mailer(config, Arc::new(mailer.clone())).await;
+    let c = Client::new();
+
+    // Registering requires email verification, so no session cookie yet.
+    let resp = c
+        .post(format!("{}/api/auth/register", srv.base))
+        .json(&json!({
+            "username": "otpuser",
+            "email": "otpuser@example.com",
+            "password": "secret123"
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let cookies = parse_set_cookies(&resp);
+    let body: Value = resp.json().await.unwrap();
+    assert_eq!(body["otp_pending"], true);
+    assert!(!cookies.contains_key("session"));
+    let token = body["verify_token"].as_str().unwrap().to_string();
+
+    // Wrong code is rejected.
+    let wrong = c
+        .post(format!("{}/api/auth/verify-otp", srv.base))
+        .json(&json!({ "token": token, "code": "000000" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(wrong.status(), 400);
+
+    // The correct code arrives through the mailer.
+    let code = {
+        let sent = mailer.sent.lock().unwrap();
+        assert_eq!(sent.len(), 1);
+        let (email, code) = sent.front().unwrap().clone();
+        assert_eq!(email, "otpuser@example.com");
+        assert_eq!(code.len(), 6);
+        code
+    };
+
+    let resp = c
+        .post(format!("{}/api/auth/verify-otp", srv.base))
+        .json(&json!({ "token": token, "code": code }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let cookies = parse_set_cookies(&resp);
+    let body: Value = resp.json().await.unwrap();
+    assert_eq!(body["user"]["status"], "active");
+    assert!(cookies.contains_key("session"));
+
+    // The session works for authenticated requests.
+    let r = c
+        .get(format!("{}/api/me", srv.base))
+        .header("Cookie", cookie_header(&cookies))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+}
+
+#[tokio::test]
+async fn login_pending_account_requests_otp() {
+    let mut config = Config::from_env();
+    config.email_verification_enabled = true;
+    let mailer = FakeMailer {
+        sent: Arc::new(std::sync::Mutex::new(VecDeque::new())),
+    };
+    let srv = spawn_with_mailer(config, Arc::new(mailer.clone())).await;
+    let c = Client::new();
+
+    let resp = c
+        .post(format!("{}/api/auth/register", srv.base))
+        .json(&json!({
+            "username": "pendinguser",
+            "email": "pendinguser@example.com",
+            "password": "secret123"
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let reg: Value = resp.json().await.unwrap();
+    assert_eq!(reg["otp_pending"], true);
+    let verify_token = reg["verify_token"].as_str().unwrap().to_string();
+
+    // Logging in while still pending returns a fresh OTP challenge instead of
+    // a session, because the account was never verified.
+    let resp = c
+        .post(format!("{}/api/auth/login", srv.base))
+        .json(&json!({
+            "identifier": "pendinguser",
+            "password": "secret123"
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let cookies = parse_set_cookies(&resp);
+    let body: Value = resp.json().await.unwrap();
+    assert_eq!(body["otp_pending"], true);
+    assert!(!cookies.contains_key("session"));
+    let token2 = body["verify_token"].as_str().unwrap().to_string();
+
+    // Two mails: the registration one and the login-triggered one. The
+    // second code verifies the account.
+    let code = {
+        let sent = mailer.sent.lock().unwrap();
+        assert_eq!(sent.len(), 2);
+        sent.back().unwrap().1.clone()
+    };
+
+    let resp = c
+        .post(format!("{}/api/auth/verify-otp", srv.base))
+        .json(&json!({ "token": token2, "code": code }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let cookies = parse_set_cookies(&resp);
+    assert!(cookies.contains_key("session"));
+
+    // The original registration token is now useless.
+    let resp = c
+        .post(format!("{}/api/auth/verify-otp", srv.base))
+        .json(&json!({ "token": verify_token, "code": code }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 400);
 }

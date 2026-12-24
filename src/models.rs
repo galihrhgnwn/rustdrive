@@ -17,6 +17,9 @@ pub struct User {
     pub last_activity_at: Option<i64>,
     pub must_change_password: i64,
     pub twofa_enabled: i64,
+    pub email_verified: i64,
+    pub verify_token_hash: Option<String>,
+    pub verify_expires_at: Option<i64>,
 }
 
 #[derive(Serialize, Clone)]

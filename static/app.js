@@ -49,6 +49,7 @@
       forgotPassword: 'Forgot password?', forgotTitle: 'Reset password',
       forgotSub: 'Enter your email address and we will send you a reset link.',
       forgotEmailPlaceholder: 'you@example.com', sendResetLink: 'Send reset link',
+      otpCode: 'Verification code', otpSent: 'Enter the 6-digit code we emailed you.', verifyCode: 'Verify code', backText: 'Back',
       recoveryNotImplemented: 'This build displays the reset token inline instead of sending email.',
       resetPasswordTitle: 'Set a new password', resetPasswordSub: 'Enter a new password for your account.',
       cropTitle: 'Crop photo', cropHint: 'Drag to move, scroll or pinch to zoom.',
@@ -131,6 +132,7 @@
       forgotPassword: 'Lupa kata sandi?', forgotTitle: 'Atur ulang kata sandi',
       forgotSub: 'Masukkan alamat email Anda dan kami akan mengirimkan tautan atur ulang.',
       forgotEmailPlaceholder: 'anda@contoh.com', sendResetLink: 'Kirim tautan atur ulang',
+      otpCode: 'Kode verifikasi', otpSent: 'Masukkan kode 6 digit yang kami kirim ke email Anda.', verifyCode: 'Verifikasi kode', backText: 'Kembali',
       recoveryNotImplemented: 'Build ini menampilkan token atur ulang langsung di layar, bukan mengirim email.',
       resetPasswordTitle: 'Buat kata sandi baru', resetPasswordSub: 'Masukkan kata sandi baru untuk akun Anda.',
       cropTitle: 'Potong foto', cropHint: 'Geser untuk memindahkan, gulir atau cubit untuk memperbesar.',
@@ -493,6 +495,10 @@
               <label>${esc(t('email'))}</label>
               <input id="auth-email" type="email" autocomplete="email" maxlength="255" style="display:none">
             </div>
+            <div class="field" id="otp-field" style="display:none">
+              <label>${esc(t('otpCode'))}</label>
+              <input id="auth-otp" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code">
+            </div>
             <div class="field">
               <label>${esc(t('password'))}</label>
               <input id="auth-password" type="password" autocomplete="current-password" maxlength="128">
@@ -505,6 +511,7 @@
           </form>
           <div class="auth-alt">
             <span id="auth-alt-text">${esc(t('noAccount'))}</span>
+            <button id="auth-back" type="button" style="display:none">${esc(t('backText'))}</button>
             <button id="auth-toggle" type="button">${esc(t('signUp'))}</button>
           </div>
           <div style="display:flex;justify-content:center;gap:8px;margin-top:18px">
@@ -526,9 +533,22 @@
     const identInput = $('#auth-identifier');
     const passInput = $('#auth-password');
     const identLabel = $('#identifier-label');
+    const backBtn = $('#auth-back');
+    const otpField = $('#otp-field');
+    const otpInput = $('#auth-otp');
+    const passField = passInput.closest('.field');
+    let pendingVerify = null;
 
     function setMode(m) {
       mode = m;
+      pendingVerify = null;
+      backBtn.style.display = 'none';
+      backBtn.onclick = null;
+      altText.style.display = '';
+      toggle.style.display = '';
+      otpField.style.display = 'none';
+      passField.style.display = '';
+      identLabel.style.display = '';
       const up = mode === 'register';
       title.textContent = t(up ? 'signUp' : 'signIn');
       sub.textContent = t(up ? 'authSubUp' : 'authSubIn');
@@ -542,6 +562,25 @@
       $('#forgot-wrap').style.display = up ? 'none' : '';
       errorEl.textContent = '';
       form.querySelector('button[type=submit]').textContent = t(up ? 'signUp' : 'signIn');
+    }
+
+    function setOtpMode() {
+      title.textContent = t('otpCode');
+      sub.textContent = t('otpSent');
+      idField.style.display = 'none';
+      emailInput.style.display = 'none';
+      identInput.style.display = 'none';
+      identLabel.style.display = 'none';
+      passField.style.display = 'none';
+      $('#forgot-wrap').style.display = 'none';
+      otpField.style.display = '';
+      form.querySelector('button[type=submit]').textContent = t('verifyCode');
+      altText.style.display = 'none';
+      toggle.style.display = 'none';
+      backBtn.style.display = '';
+      backBtn.onclick = () => { pendingVerify = null; setMode(mode); };
+      errorEl.textContent = '';
+      otpInput.focus();
     }
 
     toggle.onclick = () => setMode(mode === 'login' ? 'register' : 'login');
@@ -559,12 +598,29 @@
           const email = emailInput.value.trim();
           if (!username || !email || !password) throw new Error(t('errors.invalidInput'));
           const data = await api('/api/auth/register', { method: 'POST', json: { username, email, password } });
+          if (data.otp_pending) {
+            pendingVerify = { token: data.verify_token };
+            setOtpMode();
+            return;
+          }
           state.user = data.user;
           state.quota = { used: data.user.quota_used, total: data.user.quota_bytes };
+        } else if (pendingVerify) {
+          const code = otpInput.value.trim();
+          if (!/^\d{6}$/.test(code)) throw new Error(t('errors.invalidInput'));
+          const data = await api('/api/auth/verify-otp', { method: 'POST', json: { token: pendingVerify.token, code } });
+          state.user = data.user;
+          state.quota = { used: data.user.quota_used, total: data.user.quota_bytes };
+          pendingVerify = null;
         } else {
           const identifier = identInput.value.trim();
           if (!identifier || !password) throw new Error(t('errors.invalidInput'));
           const data = await api('/api/auth/login', { method: 'POST', json: { identifier, password } });
+          if (data.otp_pending) {
+            pendingVerify = { token: data.verify_token };
+            setOtpMode();
+            return;
+          }
           state.user = data.user;
           state.quota = { used: data.user.quota_used, total: data.user.quota_bytes };
         }
