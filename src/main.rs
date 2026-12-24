@@ -17,7 +17,7 @@ async fn main() -> anyhow::Result<()> {
     let port: u16 = std::env::var("RUSTDRIVE_PORT")
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(8080);
+        .unwrap_or(6767);
 
     let state = AppState::new(data_dir).await?;
     let addr = SocketAddr::from(([0, 0, 0, 0], port));

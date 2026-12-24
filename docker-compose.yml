@@ -1,0 +1,23 @@
+services:
+  rustdrive:
+    build: .
+    container_name: rustdrive
+    restart: unless-stopped
+    ports:
+      - "6767:6767"
+    environment:
+      RUSTDRIVE_PORT: "6767"
+      RUSTDRIVE_DATA_DIR: /data
+      RUSTDRIVE_ASSETS_DIR: /app/static
+      RUSTDRIVE_MAX_UPLOAD_MB: "200"
+      RUSTDRIVE_COOKIE_SECURE: "0"
+      # Enable email OTP verification by uncommenting and setting these:
+      # RUSTDRIVE_EMAIL_VERIFICATION_ENABLED: "1"
+      # RUSTDRIVE_BREVO_API_KEY: "xkeysib-..."
+      # RUSTDRIVE_MAIL_FROM_NAME: "RustDrive"
+      # RUSTDRIVE_MAIL_FROM_EMAIL: "noreply@yourdomain.com"
+    volumes:
+      - rustdrive-data:/data
+
+volumes:
+  rustdrive-data:

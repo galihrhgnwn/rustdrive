@@ -16,6 +16,8 @@ Changes merged after v0.9.0 that are pending the next release.
   shares render an inline player with HTTP range support for seeking.
 - Email verification on signup: a one-time code is sent via Brevo and the
   account stays pending until verified; logging in while pending re-sends.
+- Docker packaging: multi-stage Dockerfile plus docker-compose, default port
+  6767, data volume, and a healthcheck.
 - CI workflow building and testing on stable.
 
 ## [v0.1.0] - 2026-12-14

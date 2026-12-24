@@ -48,16 +48,26 @@ flowchart TD
 cargo build --release
 
 # Run (data dir created automatically):
-RUSTDRIVE_PORT=8080 RUSTDRIVE_DATA_DIR=./data ./target/release/rustdrive
+RUSTDRIVE_PORT=6767 RUSTDRIVE_DATA_DIR=./data ./target/release/rustdrive
 ```
 
-Open http://localhost:8080 in a browser.
+Open http://localhost:6767 in a browser.
+
+## Quick start with Docker
+
+```bash
+docker compose up -d --build
+# open http://localhost:6767
+```
+
+Data persists in a named volume (`rustdrive-data`). To enable email OTP
+verification, uncomment the `RUSTDRIVE_*` lines in `docker-compose.yml`.
 
 ## Configuration (environment variables)
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `RUSTDRIVE_PORT` | `8080` | HTTP listen port |
+| `RUSTDRIVE_PORT` | `6767` | HTTP listen port |
 | `RUSTDRIVE_DATA_DIR` | `./data` | Directory for the SQLite DB and uploaded blobs |
 | `RUSTDRIVE_ASSETS_DIR` | `./static` | Directory with `index.html`, `app.js`, `app.css` |
 | `RUSTDRIVE_MAX_UPLOAD_MB` | `200` | Max single-upload size in MB |
@@ -86,7 +96,7 @@ server {
     client_max_body_size 210m;
 
     location / {
-        proxy_pass http://127.0.0.1:8080;
+        proxy_pass http://127.0.0.1:6767;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;

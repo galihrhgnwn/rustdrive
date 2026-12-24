@@ -25,3 +25,23 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings -A clippy::too_many_arguments -A clippy::type_complexity
       - name: Test
         run: cargo test --locked
+
+  docker:
+    name: Build Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build image
+        run: docker build -t rustdrive:test .
+      - name: Smoke test
+        run: |
+          docker run -d --name rustdrive-test -p 6767:6767 rustdrive:test
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:6767/app >/dev/null; then
+              echo "app is up"
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs rustdrive-test
+          exit 1

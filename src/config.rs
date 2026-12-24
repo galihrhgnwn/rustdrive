@@ -22,7 +22,7 @@ impl Config {
         let port = env::var("RUSTDRIVE_PORT")
             .ok()
             .and_then(|v| v.parse().ok())
-            .unwrap_or(8080);
+            .unwrap_or(6767);
         let data_dir = env::var("RUSTDRIVE_DATA_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|_| PathBuf::from("data"));
