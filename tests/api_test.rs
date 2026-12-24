@@ -1570,3 +1570,87 @@ async fn trash_reaper_flow() {
     let blobs = std::fs::read_dir(srv.data_dir.join("files")).unwrap();
     assert_eq!(blobs.count(), 0);
 }
+
+#[tokio::test]
+async fn folder_download_zips_subtree() {
+    let srv = spawn().await;
+    let c = Client::new();
+    let (_, cookies) = register(&c, &srv.base, "zippy").await;
+    let csrf = cookies.get("csrf").cloned().unwrap();
+    let cookie = cookie_header(&cookies);
+
+    // Create a folder and upload two files into it.
+    let r = c
+        .post(format!("{}/api/folders", srv.base))
+        .header("Cookie", &cookie)
+        .header("X-CSRF-Token", &csrf)
+        .json(&json!({"name": "docs"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 201);
+    let fid = r.json::<Value>().await.unwrap()["node"]["id"]
+        .as_i64()
+        .unwrap();
+
+    let upload_into = |name: &str, bytes: &[u8]| {
+        let c = c.clone();
+        let base = srv.base.clone();
+        let cookie = cookie.clone();
+        let csrf = csrf.clone();
+        let name = name.to_string();
+        let bytes = bytes.to_vec();
+        async move {
+            let form = reqwest::multipart::Form::new()
+                .text("parent_id", fid.to_string())
+                .part(
+                    "file",
+                    reqwest::multipart::Part::bytes(bytes)
+                        .file_name(name)
+                        .mime_str("text/plain")
+                        .unwrap(),
+                );
+            let r = c
+                .post(format!("{base}/api/files"))
+                .header("Cookie", &cookie)
+                .header("X-CSRF-Token", &csrf)
+                .multipart(form)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(r.status(), 201);
+        }
+    };
+    upload_into("a.txt", b"alpha").await;
+    upload_into("b.txt", b"beta").await;
+
+    // Downloading the folder returns a ZIP of the subtree.
+    let r = c
+        .get(format!("{}/api/nodes/{fid}/download", srv.base))
+        .header("Cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    assert_eq!(r.headers().get("content-type").unwrap(), "application/zip");
+    let bytes = r.bytes().await.unwrap();
+    assert_eq!(&bytes[..2], b"PK");
+
+    let mut archive =
+        zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec())).expect("valid zip archive");
+    let names: Vec<String> = archive.file_names().map(String::from).collect();
+    assert!(
+        names.iter().any(|n| n == "docs/a.txt"),
+        "entries: {names:?}"
+    );
+    assert!(
+        names.iter().any(|n| n == "docs/b.txt"),
+        "entries: {names:?}"
+    );
+
+    let mut entry = archive.by_name("docs/a.txt").unwrap();
+    let mut content = String::new();
+    use std::io::Read;
+    entry.read_to_string(&mut content).unwrap();
+    assert_eq!(content, "alpha");
+}

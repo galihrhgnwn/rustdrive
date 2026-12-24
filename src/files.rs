@@ -6,6 +6,7 @@ use chrono::Utc;
 use serde::Deserialize;
 use serde_json::json;
 use std::collections::{HashMap, HashSet};
+use std::io::Write;
 use std::path::PathBuf;
 use tokio::io::AsyncWriteExt;
 use tokio_util::io::ReaderStream;
@@ -767,9 +768,6 @@ pub async fn download(
     if node.deleted_at.is_some() {
         return Err(ApiError::not_found("node not found"));
     }
-    if node.kind != "file" {
-        return Err(ApiError::bad_request("folders cannot be downloaded"));
-    }
     crate::admin::audit::record(
         &state,
         Some(session.user.id),
@@ -784,6 +782,15 @@ pub async fn download(
         None,
     )
     .await?;
+    if node.kind == "folder" {
+        folder_download(&state, &node).await
+    } else {
+        file_download(&state, &node).await
+    }
+}
+
+/// Stream a single stored blob with attachment headers.
+async fn file_download(state: &AppState, node: &Node) -> ApiResult<Response> {
     let stored = node
         .stored_name
         .as_deref()
@@ -810,6 +817,133 @@ pub async fn download(
     resp.headers_mut()
         .insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
     Ok(resp)
+}
+
+/// Collect every node in the subtree with a ZIP-safe relative path. Folders
+/// map to directory entries (None blob) and files to their stored blob name.
+async fn collect_zip_items(
+    state: &AppState,
+    root: &Node,
+) -> ApiResult<Vec<(String, Option<String>)>> {
+    let rows = collect_subtree_files(state, root.user_id, root.id).await?;
+    let mut paths: HashMap<i64, String> = HashMap::with_capacity(rows.len());
+    let mut items = Vec::with_capacity(rows.len());
+    for n in rows {
+        let seg = n.name.replace(['/', '\\'], "_");
+        if n.id == root.id {
+            paths.insert(n.id, seg.clone());
+            items.push((seg, None));
+            continue;
+        }
+        let full = match n.parent_id.and_then(|p| paths.get(&p).cloned()) {
+            Some(parent) => format!("{parent}/{seg}"),
+            None => seg.clone(),
+        };
+        paths.insert(n.id, full.clone());
+        if n.kind == "folder" {
+            items.push((full, None));
+        } else {
+            items.push((full, n.stored_name.clone()));
+        }
+    }
+    Ok(items)
+}
+
+/// Stream the entire folder subtree as a ZIP archive written to a temporary
+/// file first. The temp file is removed when the response stream is dropped,
+/// which also covers client disconnects mid-transfer.
+async fn folder_download(state: &AppState, node: &Node) -> ApiResult<Response> {
+    let items = collect_zip_items(state, node).await?;
+
+    let tmp_dir = state.data_dir.join("tmp");
+    tokio::fs::create_dir_all(&tmp_dir).await?;
+    let tmp_path = tmp_dir.join(format!("dl-{}-{}", node.id, crate::auth::random_hex(8)));
+
+    let build_state = state.clone();
+    let build_path = tmp_path.clone();
+    let built = tokio::task::spawn_blocking(move || -> zip::result::ZipResult<()> {
+        let file = std::fs::File::create(&build_path)?;
+        let mut zip = zip::ZipWriter::new(file);
+        let opts =
+            zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        for (rel, stored) in &items {
+            match stored {
+                Some(stored_name) => {
+                    zip.start_file(rel, opts)?;
+                    let bytes = std::fs::read(build_state.file_path(stored_name))?;
+                    zip.write_all(&bytes)?;
+                }
+                None => {
+                    zip.add_directory(rel, opts)?;
+                }
+            }
+        }
+        zip.finish()?.sync_all()?;
+        Ok(())
+    })
+    .await;
+
+    match built {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => {
+            let _ = tokio::fs::remove_file(&tmp_path).await;
+            return Err(ApiError::internal(e));
+        }
+        Err(e) => {
+            let _ = tokio::fs::remove_file(&tmp_path).await;
+            return Err(ApiError::internal(e));
+        }
+    }
+
+    let meta = tokio::fs::metadata(&tmp_path).await?;
+    let file = tokio::fs::File::open(&tmp_path).await?;
+    let stream = CleanupStream {
+        inner: ReaderStream::new(file),
+        cleanup: Some(tmp_path),
+    };
+    let mut resp = Response::new(axum::body::Body::from_stream(stream));
+    resp.headers_mut().insert(
+        header::CONTENT_TYPE,
+        header::HeaderValue::from_static("application/zip"),
+    );
+    resp.headers_mut().insert(
+        header::CONTENT_DISPOSITION,
+        content_disposition(&format!("{}.zip", node.name))
+            .parse()
+            .unwrap(),
+    );
+    resp.headers_mut().insert(
+        header::CONTENT_LENGTH,
+        meta.len().to_string().parse().unwrap(),
+    );
+    resp.headers_mut()
+        .insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
+    Ok(resp)
+}
+
+/// Body stream that deletes its backing temporary file when dropped.
+struct CleanupStream {
+    inner: ReaderStream<tokio::fs::File>,
+    cleanup: Option<std::path::PathBuf>,
+}
+
+impl futures_core::Stream for CleanupStream {
+    type Item = Result<axum::body::Bytes, std::io::Error>;
+
+    fn poll_next(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Self::Item>> {
+        std::pin::Pin::new(&mut self.inner).poll_next(cx)
+    }
+}
+
+impl Drop for CleanupStream {
+    fn drop(&mut self) {
+        if let Some(path) = self.cleanup.take() {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
 }
 
 pub async fn copy_node(

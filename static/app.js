@@ -945,7 +945,7 @@
           <div class="file-actions">
             <button class="icon-btn row-menu-btn" data-menu="${node.id}" title="${esc(t('actions'))}">${svg('more')}</button>
             <div class="row-menu" data-menu-panel="${node.id}">
-              ${isFolder ? '' : `<button data-action="download" data-id="${node.id}">${svg('download')} ${esc(t('download'))}</button>`}
+              ${`<button data-action="download" data-id="${node.id}">${svg('download')} ${esc(t('download'))}</button>`}
               <button data-action="open" data-id="${node.id}">${svg(isFolder ? 'folderOpen' : 'fileText')} ${esc(t('open'))}</button>
               <button data-action="rename" data-id="${node.id}">${svg('pencil')} ${esc(t('rename'))}</button>
               <button data-action="move" data-id="${node.id}">${svg('folderOpen')} ${esc(t('move'))}</button>
@@ -1006,7 +1006,7 @@
           <div class="file-actions">
             <button class="icon-btn row-menu-btn" data-menu="${node.id}">${svg('more')}</button>
             <div class="row-menu" data-menu-panel="${node.id}">
-              ${node.kind === 'folder' ? '' : `<button data-action="download" data-id="${node.id}">${svg('download')} ${esc(t('download'))}</button>`}
+              ${`<button data-action="download" data-id="${node.id}">${svg('download')} ${esc(t('download'))}</button>`}
               <button data-action="open" data-id="${node.id}">${svg(node.kind === 'folder' ? 'folderOpen' : 'fileText')} ${esc(t('open'))}</button>
               <button data-action="copy" data-id="${node.id}">${svg('copy')} ${esc(t('copy'))}</button>
               ${node.kind === 'folder' ? '' : `<button data-action="share" data-id="${node.id}">${svg('link')} ${esc(t('share'))}</button>`}
@@ -1103,7 +1103,7 @@
       ${node.deleted_at ? `<div class="info-row"><span>${esc(t('deleted'))}</span><strong>${esc(formatDate(node.deleted_at))}</strong></div>` : ''}
       <div class="info-actions">
         <button class="btn btn-ghost" data-info-act="fav" data-id="${node.id}">${svg('star')} ${esc(node.favorite ? t('unfav') : t('fav'))}</button>
-        ${isFolder ? '' : `<button class="btn btn-ghost" data-info-act="download" data-id="${node.id}">${svg('download')} ${esc(t('download'))}</button>`}
+        ${`<button class="btn btn-ghost" data-info-act="download" data-id="${node.id}">${svg('download')} ${esc(t('download'))}</button>`}
         <button class="btn btn-ghost" data-info-act="rename" data-id="${node.id}">${svg('pencil')} ${esc(t('rename'))}</button>
         ${isFolder ? '' : `<button class="btn btn-ghost" data-info-act="share" data-id="${node.id}">${svg('link')} ${esc(t('share'))}</button>`}
         ${isFolder ? '' : `<button class="btn btn-ghost" data-info-act="versions" data-id="${node.id}">${svg('history')} ${esc(t('versions'))}</button>`}
@@ -1134,7 +1134,7 @@
           <div class="file-actions">
             <button class="icon-btn row-menu-btn" data-menu="${node.id}">${svg('more')}</button>
             <div class="row-menu" data-menu-panel="${node.id}">
-              ${isFolder ? '' : `<button data-action="download" data-id="${node.id}">${svg('download')} ${esc(t('download'))}</button>`}
+              ${`<button data-action="download" data-id="${node.id}">${svg('download')} ${esc(t('download'))}</button>`}
               <button data-action="open" data-id="${node.id}">${svg(isFolder ? 'folderOpen' : 'fileText')} ${esc(t('open'))}</button>
               <button data-action="rename" data-id="${node.id}">${svg('pencil')} ${esc(t('rename'))}</button>
               <button data-action="copy" data-id="${node.id}">${svg('copy')} ${esc(t('copy'))}</button>

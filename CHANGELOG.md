@@ -11,6 +11,7 @@ Changes merged after v0.9.0 that are pending the next release.
 - Unique sibling names enforced on create, rename, upload, copy, and restore.
 - Background trash reaper that purges expired trashed items on a fixed interval
   (configurable via `RUSTDRIVE_TRASH_REAP_INTERVAL_SECS`).
+- Folder download as a single ZIP archive, streamed from a temporary file.
 - CI workflow building and testing on stable.
 
 ## [v0.1.0] - 2026-12-14

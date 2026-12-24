@@ -10,6 +10,7 @@ Self-hosted, Google Drive-like file storage built with Rust (Axum) + a lightweig
 - Unique sibling names enforced on create, rename, and upload; copies and restores auto-dedupe
 - Trash with automatic background purge of expired items (retention configurable)
 - Share links with optional download limit and expiry date
+- Download a whole folder as a ZIP archive
 - Per-user storage quota (default 5 GB, configurable per account)
 - Dark/light/system theme toggle, English/Indonesian interface toggle
 - Security: Argon2id password hashing, session cookies (HttpOnly + SameSite), CSRF tokens on every mutation, SQL parameter binding throughout, files stored under random UUID names, rate-limited auth endpoints
