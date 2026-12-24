@@ -12,6 +12,8 @@ Changes merged after v0.9.0 that are pending the next release.
 - Background trash reaper that purges expired trashed items on a fixed interval
   (configurable via `RUSTDRIVE_TRASH_REAP_INTERVAL_SECS`).
 - Folder download as a single ZIP archive, streamed from a temporary file.
+- Share links: plain files redirect straight to the download, and audio/video
+  shares render an inline player with HTTP range support for seeking.
 - CI workflow building and testing on stable.
 
 ## [v0.1.0] - 2026-12-14

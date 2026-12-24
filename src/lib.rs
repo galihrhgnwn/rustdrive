@@ -137,6 +137,7 @@ pub fn build_app(state: AppState) -> Router {
             "/s/{token}/download",
             get(share::download).post(share::download_protected),
         )
+        .route("/s/{token}/media", get(share::media))
         .route("/admin", get(admin_page))
         .route("/admin/{*path}", get(admin_page))
         .nest("/api/admin", admin::router())

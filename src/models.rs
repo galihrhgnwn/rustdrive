@@ -126,6 +126,7 @@ pub struct ShareRow {
     pub file_name: String,
     pub size_bytes: i64,
     pub stored_name: String,
+    pub mime_type: Option<String>,
     pub password_hash: Option<String>,
     pub allow_download: i64,
 }
@@ -142,6 +143,7 @@ pub struct ShareDto {
     pub created_at: String,
     pub file_name: String,
     pub size_bytes: i64,
+    pub mime_type: Option<String>,
     pub has_password: bool,
     pub allow_download: bool,
 }
@@ -159,6 +161,7 @@ impl From<ShareRow> for ShareDto {
             created_at: iso(s.created_at),
             file_name: s.file_name,
             size_bytes: s.size_bytes,
+            mime_type: s.mime_type,
             has_password: s.password_hash.is_some(),
             allow_download: s.allow_download != 0,
         }

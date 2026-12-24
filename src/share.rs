@@ -1,13 +1,14 @@
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::Argon2;
-use axum::extract::{Form, Path, State};
-use axum::http::{header, HeaderValue, StatusCode};
-use axum::response::{IntoResponse, Response};
+use axum::extract::{Form, Path, Query, State};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Redirect, Response};
 use axum::Json;
 use chrono::Utc;
 use rand_core::OsRng;
 use serde::Deserialize;
 use serde_json::json;
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio_util::io::ReaderStream;
 
 use crate::auth::random_hex;
@@ -38,7 +39,7 @@ async fn own_node(state: &AppState, user_id: i64, node_id: i64) -> ApiResult<cra
 
 async fn load_share(state: &AppState, token: &str) -> ApiResult<ShareRow> {
     let row: Option<ShareRow> = sqlx::query_as(
-        "SELECT sh.id, sh.node_id, sh.token, sh.max_downloads, sh.download_count, \n                sh.expires_at, sh.created_at, sh.password_hash, sh.allow_download, \n                n.name AS file_name, n.size_bytes, n.stored_name \n         FROM shares sh JOIN nodes n ON n.id = sh.node_id WHERE sh.token = ?",
+        "SELECT sh.id, sh.node_id, sh.token, sh.max_downloads, sh.download_count, \n                sh.expires_at, sh.created_at, sh.password_hash, sh.allow_download, \n                n.name AS file_name, n.size_bytes, n.stored_name, n.mime_type \n         FROM shares sh JOIN nodes n ON n.id = sh.node_id WHERE sh.token = ?",
     )
     .bind(token)
     .fetch_optional(&state.pool)
@@ -168,7 +169,7 @@ pub async fn list(
 ) -> ApiResult<Response> {
     let session = require_auth(&state, &headers).await?;
     let rows: Vec<ShareRow> = sqlx::query_as(
-        "SELECT sh.id, sh.node_id, sh.token, sh.max_downloads, sh.download_count, \n                sh.expires_at, sh.created_at, sh.password_hash, sh.allow_download, \n                n.name AS file_name, n.size_bytes, n.stored_name \n         FROM shares sh JOIN nodes n ON n.id = sh.node_id \n         WHERE n.user_id = ? AND n.deleted_at IS NULL ORDER BY sh.created_at DESC",
+        "SELECT sh.id, sh.node_id, sh.token, sh.max_downloads, sh.download_count, \n                sh.expires_at, sh.created_at, sh.password_hash, sh.allow_download, \n                n.name AS file_name, n.size_bytes, n.stored_name, n.mime_type \n         FROM shares sh JOIN nodes n ON n.id = sh.node_id \n         WHERE n.user_id = ? AND n.deleted_at IS NULL ORDER BY sh.created_at DESC",
     )
     .bind(session.user.id)
     .fetch_all(&state.pool)
@@ -238,12 +239,56 @@ pub async fn info(State(state): State<AppState>, Path(token): Path<String>) -> A
     Ok(Json(json!({
         "file_name": share.file_name,
         "size_bytes": share.size_bytes,
+        "mime_type": share.mime_type,
+        "media": media_kind(&share.file_name, share.mime_type.as_deref()).as_str(),
         "downloads_left": left,
         "expired": false,
         "protected": share.password_hash.is_some(),
         "allow_download": share.allow_download != 0
     }))
     .into_response())
+}
+
+/// What kind of inline experience a shared file deserves.
+enum MediaKind {
+    Audio,
+    Video,
+    Other,
+}
+
+impl MediaKind {
+    fn as_str(&self) -> Option<&'static str> {
+        match self {
+            MediaKind::Audio => Some("audio"),
+            MediaKind::Video => Some("video"),
+            MediaKind::Other => None,
+        }
+    }
+}
+
+fn media_kind(name: &str, mime: Option<&str>) -> MediaKind {
+    if let Some(m) = mime {
+        if m.starts_with("audio/") {
+            return MediaKind::Audio;
+        }
+        if m.starts_with("video/") {
+            return MediaKind::Video;
+        }
+    }
+    let ext = std::path::Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_lowercase())
+        .unwrap_or_default();
+    const AUDIO_EXTS: [&str; 8] = ["mp3", "wav", "oga", "ogg", "m4a", "flac", "opus", "aac"];
+    const VIDEO_EXTS: [&str; 5] = ["mp4", "webm", "ogv", "mov", "m4v"];
+    if AUDIO_EXTS.iter().any(|e| *e == ext) {
+        MediaKind::Audio
+    } else if VIDEO_EXTS.iter().any(|e| *e == ext) {
+        MediaKind::Video
+    } else {
+        MediaKind::Other
+    }
 }
 
 fn escape_html(s: &str) -> String {
@@ -263,6 +308,30 @@ pub async fn page(State(state): State<AppState>, Path(token): Path<String>) -> A
     if node_deleted(&state, share.node_id).await? {
         return Ok(dead_response(true));
     }
+
+    // Password-protected shares keep the unlock-and-download form so the
+    // secret never travels in a URL where it could leak into logs.
+    if share.password_hash.is_some() {
+        return render_card_page(&share, &token, None);
+    }
+
+    let kind = media_kind(&share.file_name, share.mime_type.as_deref());
+    match kind {
+        // Plain files skip the landing page and download immediately.
+        MediaKind::Other if share.allow_download != 0 => {
+            let url = format!("/s/{token}/download");
+            Ok(Redirect::temporary(&url).into_response())
+        }
+        MediaKind::Audio => render_card_page(&share, &token, Some("audio")),
+        MediaKind::Video => render_card_page(&share, &token, Some("video")),
+        MediaKind::Other => render_card_page(&share, &token, None),
+    }
+}
+
+/// Render the public share card. `media` selects an inline <audio>/<video>
+/// player when the shared file is playable; otherwise the card shows the
+/// download action or the password form.
+fn render_card_page(share: &ShareRow, token: &str, media: Option<&str>) -> ApiResult<Response> {
     let size = share.size_bytes;
     let size_hr = if size >= 1_073_741_824 {
         format!("{:.1} GB", size as f64 / 1_073_741_824.0)
@@ -274,14 +343,27 @@ pub async fn page(State(state): State<AppState>, Path(token): Path<String>) -> A
     let name = escape_html(&share.file_name);
     let dl = format!("/s/{token}/download");
     let allow_download = share.allow_download != 0;
+
+    let player = match media {
+        Some("audio") => format!(
+            "<audio controls preload=\"metadata\" src=\"/s/{token}/media\" style=\"width:100%;margin-bottom:18px\"></audio>"
+        ),
+        Some("video") => format!(
+            "<video controls preload=\"metadata\" playsinline src=\"/s/{token}/media\" style=\"width:100%;max-height:60vh;border-radius:10px;background:#000;margin-bottom:18px\"></video>"
+        ),
+        _ => String::new(),
+    };
+
     let body_html = if !allow_download {
         "<p class='meta'>Downloading is disabled for this share.</p>".to_string()
     } else if share.password_hash.is_some() {
         format!(
             "<form method='post' action='{dl}' class='pwform'><input type='password' name='password' placeholder='Password' required autocomplete='current-password'><button class='btn' type='submit'>Unlock &amp; download</button></form>"
         )
-    } else {
+    } else if player.is_empty() {
         format!("<a class='btn' href='{dl}' download>Download</a>")
+    } else {
+        format!("{player}<div style='margin-top:14px'><a class='btn' href='{dl}' download>Download</a></div>")
     };
     let html = format!(
         "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>\n         <meta name='robots' content='noindex, nofollow'><title>{name} - RustDrive</title>\n         <link rel='icon' type='image/svg+xml' href='/static/logo.svg'>\n         <link href='https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap' rel='stylesheet'>\n         <style>*{{box-sizing:border-box;}} body{{font-family:'Geist',system-ui,-apple-system,sans-serif;background:#fafafa;margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh;color:#1c1c1f;}} \n         .card{{background:#fff;border-radius:12px;box-shadow:0 0 0 1px rgba(0,0,0,.08),0 12px 32px rgba(0,0,0,.06);padding:44px 40px;max-width:420px;width:90%;text-align:center;}} \n         .logo{{width:44px;height:44px;border-radius:10px;background:#232329;display:inline-flex;align-items:center;justify-content:center;margin-bottom:18px;}} .logo svg{{width:22px;height:22px;}} h1{{font-size:18px;font-weight:600;letter-spacing:-.01em;margin:0 0 6px;word-break:break-all;}} \n         .meta{{color:#6b6b74;font-size:14px;margin-bottom:28px;}} .btn{{display:inline-block;background:#5d5d66;color:#fff;text-decoration:none;padding:11px 28px;border-radius:6px;font-weight:500;font-size:14px;transition:background .15s;cursor:pointer;border:0;font-family:inherit;}} \n         .btn:hover{{background:#4c4c54;}} .pwform{{display:flex;flex-direction:column;gap:10px;align-items:center;}} input{{padding:10px 12px;border:1px solid rgba(0,0,0,.12);border-radius:6px;font:inherit;width:220px;max-width:100%;}}</style></head><body><div class='card'>\n         <div class='logo'><svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='#fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'><path d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'/><polyline points='17 8 12 3 7 8'/><line x1='12' x2='12' y1='3' y2='15'/></svg></div><h1>{name}</h1><p class='meta'>RustDrive · {size_hr}</p>\n         {body_html}</div></body></html>"
@@ -294,6 +376,137 @@ pub async fn page(State(state): State<AppState>, Path(token): Path<String>) -> A
     resp.headers_mut()
         .insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
     Ok(resp)
+}
+
+#[derive(Deserialize)]
+pub struct MediaQuery {
+    password: Option<String>,
+}
+
+/// Stream a shared media file inline so the public page can host an
+/// <audio>/<video> player. Single-range requests are supported so browser
+/// seeking works; the share password, when set, must be supplied as a query
+/// parameter.
+pub async fn media(
+    State(state): State<AppState>,
+    Path(token): Path<String>,
+    Query(q): Query<MediaQuery>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    let share = load_share(&state, &token).await?;
+    let now = Utc::now().timestamp();
+    if !share_alive(&share, now) {
+        return Ok(dead_response(false));
+    }
+    if node_deleted(&state, share.node_id).await? {
+        return Ok(dead_response(false));
+    }
+    if share.allow_download == 0 {
+        return Err(ApiError::forbidden(
+            "downloading is disabled for this share",
+        ));
+    }
+    match media_kind(&share.file_name, share.mime_type.as_deref()) {
+        MediaKind::Audio | MediaKind::Video => {}
+        MediaKind::Other => {
+            return Err(ApiError::bad_request("this share is not a media file"));
+        }
+    }
+    if let Some(hash) = &share.password_hash {
+        let pw = q.password.ok_or_else(|| {
+            ApiError::new(
+                StatusCode::UNAUTHORIZED,
+                "password_required",
+                "this share is password protected",
+            )
+        })?;
+        let parsed = PasswordHash::new(hash).map_err(|_| ApiError::unauthorized())?;
+        if Argon2::default()
+            .verify_password(pw.as_bytes(), &parsed)
+            .is_err()
+        {
+            return Err(ApiError::new(
+                StatusCode::UNAUTHORIZED,
+                "wrong_password",
+                "incorrect password",
+            ));
+        }
+    }
+
+    let stored = share.stored_name.clone();
+    let size = share.size_bytes.max(0) as u64;
+    let mime = share
+        .mime_type
+        .clone()
+        .unwrap_or_else(|| "application/octet-stream".to_string());
+    let path = state.file_path(&stored);
+    let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
+    let (status, body, content_range, length) = media_range_stream(path, size, range).await?;
+
+    let mut resp = Response::new(body);
+    *resp.status_mut() = status;
+    resp.headers_mut()
+        .insert(header::CONTENT_TYPE, mime.parse().unwrap());
+    resp.headers_mut()
+        .insert(header::CONTENT_LENGTH, length.to_string().parse().unwrap());
+    resp.headers_mut()
+        .insert(header::ACCEPT_RANGES, "bytes".parse().unwrap());
+    if let Some(cr) = content_range {
+        resp.headers_mut()
+            .insert(header::CONTENT_RANGE, cr.parse().unwrap());
+    }
+    resp.headers_mut()
+        .insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        "private, max-age=3600".parse().unwrap(),
+    );
+    Ok(resp)
+}
+
+/// Open a blob and turn an optional single Range header into a 206 partial
+/// response, otherwise serve the whole file. Seeking in the player relies on
+/// this endpoint honoring byte ranges.
+async fn media_range_stream(
+    path: std::path::PathBuf,
+    total: u64,
+    range: Option<&str>,
+) -> ApiResult<(StatusCode, axum::body::Body, Option<String>, u64)> {
+    let mut file = tokio::fs::File::open(&path).await?;
+
+    if let Some(r) = range {
+        if let Some(spec) = r.strip_prefix("bytes=") {
+            if let Some((start_s, end_s)) = spec.split_once('-') {
+                if let Ok(start) = start_s.parse::<u64>() {
+                    let end = if end_s.is_empty() {
+                        total.saturating_sub(1)
+                    } else {
+                        end_s.parse::<u64>().unwrap_or(total.saturating_sub(1))
+                    };
+                    if start <= end && start < total {
+                        let length = end - start + 1;
+                        file.seek(std::io::SeekFrom::Start(start)).await?;
+                        let body =
+                            axum::body::Body::from_stream(ReaderStream::new(file.take(length)));
+                        return Ok((
+                            StatusCode::PARTIAL_CONTENT,
+                            body,
+                            Some(format!("bytes {start}-{end}/{total}")),
+                            length,
+                        ));
+                    }
+                    return Err(ApiError::new(
+                        StatusCode::RANGE_NOT_SATISFIABLE,
+                        "range_not_satisfiable",
+                        "requested range is not satisfiable",
+                    ));
+                }
+            }
+        }
+    }
+
+    let body = axum::body::Body::from_stream(ReaderStream::new(file));
+    Ok((StatusCode::OK, body, None, total))
 }
 
 #[derive(Deserialize)]

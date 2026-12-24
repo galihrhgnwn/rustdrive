@@ -263,15 +263,21 @@ async fn full_flow() {
     let sh: Value = r.json().await.unwrap();
     let token = sh["share"]["token"].as_str().unwrap().to_string();
 
-    // Public page
-    let r = c
+    // Public page for a plain file redirects straight to the download.
+    let nofollow = Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap();
+    let r = nofollow
         .get(format!("{}/s/{token}", srv.base))
         .send()
         .await
         .unwrap();
-    assert_eq!(r.status(), 200);
-    let html = r.text().await.unwrap();
-    assert!(html.contains("b.txt"));
+    assert_eq!(r.status(), 307);
+    assert_eq!(
+        r.headers().get("location").unwrap().to_str().unwrap(),
+        format!("/s/{token}/download")
+    );
 
     // Public download consumes the single allowed download
     let r = c
@@ -1653,4 +1659,128 @@ async fn folder_download_zips_subtree() {
     use std::io::Read;
     entry.read_to_string(&mut content).unwrap();
     assert_eq!(content, "alpha");
+}
+
+#[tokio::test]
+async fn share_media_preview() {
+    let srv = spawn().await;
+    let c = Client::new();
+    let (_, cookies) = register(&c, &srv.base, "mediashare").await;
+    let csrf = cookies.get("csrf").cloned().unwrap();
+    let cookie = cookie_header(&cookies);
+
+    let upload = |name: &str, mime: &str, bytes: Vec<u8>| {
+        let c = c.clone();
+        let base = srv.base.clone();
+        let cookie = cookie.clone();
+        let csrf = csrf.clone();
+        let name = name.to_string();
+        let mime = mime.to_string();
+        async move {
+            let form = reqwest::multipart::Form::new().part(
+                "file",
+                reqwest::multipart::Part::bytes(bytes)
+                    .file_name(name)
+                    .mime_str(&mime)
+                    .unwrap(),
+            );
+            let r = c
+                .post(format!("{base}/api/files"))
+                .header("Cookie", &cookie)
+                .header("X-CSRF-Token", &csrf)
+                .multipart(form)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(r.status(), 201);
+            r.json::<Value>().await.unwrap()["node"]["id"]
+                .as_i64()
+                .unwrap()
+        }
+    };
+
+    let share_id = |fid: i64| {
+        let c = c.clone();
+        let base = srv.base.clone();
+        let cookie = cookie.clone();
+        let csrf = csrf.clone();
+        async move {
+            let r = c
+                .post(format!("{base}/api/nodes/{fid}/share"))
+                .header("Cookie", &cookie)
+                .header("X-CSRF-Token", &csrf)
+                .json(&json!({}))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(r.status(), 201);
+            r.json::<Value>().await.unwrap()["share"]["token"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        }
+    };
+
+    // Audio file: the share page embeds an <audio> player.
+    let mp3 = b"ID3\x04\x00\x00\x00\x00\x00\x00fake-audio-data".to_vec();
+    let aid = upload("song.mp3", "audio/mpeg", mp3.clone()).await;
+    let atoken = share_id(aid).await;
+
+    let r = c
+        .get(format!("{}/s/{atoken}", srv.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    let html = r.text().await.unwrap();
+    assert!(html.contains("<audio"), "expected audio player in page");
+    assert!(html.contains(&format!("/s/{atoken}/media")));
+
+    let r = c
+        .get(format!("{}/s/{atoken}/media", srv.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    assert_eq!(r.headers().get("content-type").unwrap(), "audio/mpeg");
+    assert_eq!(r.bytes().await.unwrap().as_ref(), mp3.as_slice());
+
+    // Range requests are honored so seeking works.
+    let total = mp3.len();
+    let r = c
+        .get(format!("{}/s/{atoken}/media", srv.base))
+        .header("Range", "bytes=0-3")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 206);
+    assert_eq!(
+        r.headers().get("content-range").unwrap().to_str().unwrap(),
+        format!("bytes 0-3/{total}")
+    );
+    assert_eq!(r.bytes().await.unwrap().as_ref(), b"ID3\x04");
+
+    // Video file: the share page embeds a <video> player.
+    let webm = b"\x1aE\xdf\xa3fake-video-data".to_vec();
+    let vid = upload("clip.webm", "video/webm", webm).await;
+    let vtoken = share_id(vid).await;
+
+    let r = c
+        .get(format!("{}/s/{vtoken}", srv.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    let html = r.text().await.unwrap();
+    assert!(html.contains("<video"), "expected video player in page");
+
+    // Info reports the mime type and media category.
+    let r = c
+        .get(format!("{}/s/{atoken}/info", srv.base))
+        .send()
+        .await
+        .unwrap();
+    let v: Value = r.json().await.unwrap();
+    assert_eq!(v["mime_type"], "audio/mpeg");
+    assert_eq!(v["media"], "audio");
 }
